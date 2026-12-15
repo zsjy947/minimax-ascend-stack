@@ -9,6 +9,13 @@
 # run.sh 由 H3IMAGE_ASCEND_RUNTIME=true 走 ASCEND_VISIBLE_DEVICES 推导分支：
 #   物理卡列表 -> 卡数 = 元素个数，容器内逻辑卡恒为 0..N-1（经 runtime 挂载后按序枚举）。
 # 设备/驱动挂载交给 runtime（老版本可能漏挂导致 HCCL/设备错误，届时回退 profiles 版）。
+#
+# 2026-12-15 实测（910B2 8 卡机，runtime: ascend 可用）：
+# - ASCEND_VISIBLE_DEVICES 吃宿主机物理卡号：传 0,1 会挂物理 davinci0/1（其他任务的卡！）
+#   而不是容器内逻辑 0/1——逻辑号只能出现在 ASCEND_RT_VISIBLE_DEVICES 层（run.sh 已处理为 0..N-1）；
+# - runtime 按列表挂 /dev/davinciN 并保留宿主机编号，davinci_manager/devmm_svm/hisi_hdc/
+#   driver/npu-smi 由 runtime 自动挂载（探针见 davinci_manager 自动出现）；
+# - 双卡实跑：vLLM-OmniDiff 各 ~36GB 恰落物理 3/4，冒烟 9.8s@1024x1536，与 profiles 版持平。
 services:
   h3-image:
     image: quay.io/ascend/vllm-omni:minimax-h3-image
