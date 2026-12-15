@@ -1,5 +1,6 @@
 # H3 视频服务：ComfyUI 多卡 NPU（MiniMax-H3，端口 8189）
-# 物理卡 davinci4-7 挂入容器，容器内枚举为逻辑 0-3；强制环境变量见 up.sh。
+# 物理卡经 .env（H3_DAVINCI_0..3）透传，默认 davinci4-7，容器内枚举为逻辑 0-3；
+# 逻辑卡选用见 H3_NPU_DEVICES（经 up.sh 传入 restart-v1.sh）。
 services:
   comfyui-npu:
     build:
@@ -15,11 +16,12 @@ services:
     command: ["bash", "/workspace/up.sh"]
     environment:
       H3_PORT: ${H3_PORT:-8189}
+      H3_NPU_DEVICES: ${H3_NPU_DEVICES:-0,1,2,3}
     devices:
-      - /dev/davinci4
-      - /dev/davinci5
-      - /dev/davinci6
-      - /dev/davinci7
+      - /dev/davinci${H3_DAVINCI_0:-4}
+      - /dev/davinci${H3_DAVINCI_1:-5}
+      - /dev/davinci${H3_DAVINCI_2:-6}
+      - /dev/davinci${H3_DAVINCI_3:-7}
       - /dev/davinci_manager
       - /dev/devmm_svm
       - /dev/hisi_hdc

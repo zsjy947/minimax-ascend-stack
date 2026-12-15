@@ -1,0 +1,12 @@
+# H3-Image 双卡扩展 overlay：叠加在单卡基座 docker-compose.h3-image.yml 之上（devices 列表追加合并）。
+# 启动：docker compose -f docker-compose.h3-image.yml -f docker-compose.h3-image-2gpu.yml up -d
+# ⚠️ 第二张卡默认 davinci4，同时是 H3 视频服务（H3_DAVINCI_0=4）的卡。挂载本身不冲突，
+#    但两服务都初始化同一张卡会抢 64GB HBM——两服务双跑前必须错开：
+#    .env 改 H3IMAGE_DAVINCI_1 指向空闲卡，或把 H3 视频的 H3_DAVINCI_* 挪开。
+services:
+  h3-image:
+    environment:
+      H3IMAGE_NUM_GPUS: ${H3IMAGE_NUM_GPUS:-2}
+      H3IMAGE_ASCEND_DEVICES: ${H3IMAGE_ASCEND_DEVICES:-0,1}
+    devices:
+      - /dev/davinci${H3IMAGE_DAVINCI_1:-4}

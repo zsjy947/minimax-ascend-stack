@@ -1,5 +1,8 @@
 # H3-Image 服务：vLLM-Omni（MiniMax-H3-Image 文生图 / 编辑，端口 18089）
-# 单卡挂 davinci3（双卡再加 davinci4 并改 .env 的 H3IMAGE_NUM_GPUS / H3IMAGE_ASCEND_DEVICES）。
+# 单卡基座：只挂 davinci3（.env H3IMAGE_DAVINCI_0），NUM_GPUS=1 / ASCEND_DEVICES=0。
+# 双卡（双 NPU）：叠加 overlay 挂第二张卡并自动切双卡环境——
+#   docker compose -f docker-compose.h3-image.yml -f docker-compose.h3-image-2npu.yml up -d
+#   第二张卡默认 davinci4，与 H3 视频服务首卡重叠，两服务双跑前先错开（.env H3IMAGE_DAVINCI_1）。
 services:
   h3-image:
     image: quay.io/ascend/vllm-omni:minimax-h3-image
@@ -18,8 +21,7 @@ services:
       H3IMAGE_NUM_GPUS: ${H3IMAGE_NUM_GPUS:-1}
       H3IMAGE_ASCEND_DEVICES: ${H3IMAGE_ASCEND_DEVICES:-0}
     devices:
-      - /dev/davinci3
-      - /dev/davinci4
+      - /dev/davinci${H3IMAGE_DAVINCI_0:-3}
       - /dev/davinci_manager
       - /dev/devmm_svm
       - /dev/hisi_hdc

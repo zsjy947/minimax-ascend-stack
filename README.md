@@ -32,13 +32,16 @@ cd ComfyUI && git apply ../patch/comfy-ui-changes.patch
 ```bash
 cp .env.template .env          # 按需修改
 
-# H3 视频（ComfyUI，物理卡 davinci4-7）
+# H3 视频（ComfyUI；卡号经 .env：物理挂载 H3_DAVINCI_0..3，逻辑卡 H3_NPU_DEVICES）
 docker compose -f docker-compose.h3.yml up -d --build
 curl -s http://127.0.0.1:8189/system_stats | head -c 200
 
-# H3-Image（vLLM-Omni，物理卡 davinci3，双卡改 .env）
+# H3-Image（vLLM-Omni；单卡基座只挂 H3IMAGE_DAVINCI_0，双 NPU 再叠 overlay）
 docker compose -f docker-compose.h3-image.yml up -d
 curl -s http://127.0.0.1:18089/v1/models | head -c 200
+
+# H3-Image 双 NPU（第二卡默认 davinci4，与 H3 视频首卡重叠，双跑前 .env 错开）
+docker compose -f docker-compose.h3-image.yml -f docker-compose.h3-image-2npu.yml up -d
 ```
 
 ## 服务管理
