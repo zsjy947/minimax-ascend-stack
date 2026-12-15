@@ -6,6 +6,8 @@ services:
     build:
       context: .
       dockerfile: docker/h3.Dockerfile
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
     image: minimax-ascend-stack/h3-comfyui:v0.32.0
     container_name: comfyui-npu
     user: root
