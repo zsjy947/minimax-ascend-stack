@@ -1,0 +1,32 @@
+# H3 视频服务：ComfyUI 多卡 NPU（MiniMax-H3，端口 8189）
+# 物理卡 davinci4-7 挂入容器，容器内枚举为逻辑 0-3；强制环境变量见 up.sh。
+services:
+  comfyui-npu:
+    build:
+      context: .
+      dockerfile: docker/h3.Dockerfile
+    image: minimax-ascend-stack/h3-comfyui:v0.32.0
+    container_name: comfyui-npu
+    user: root
+    network_mode: host
+    ipc: host
+    stdin_open: true
+    tty: true
+    command: ["bash", "/workspace/up.sh"]
+    environment:
+      H3_PORT: ${H3_PORT:-8189}
+    devices:
+      - /dev/davinci4
+      - /dev/davinci5
+      - /dev/davinci6
+      - /dev/davinci7
+      - /dev/davinci_manager
+      - /dev/devmm_svm
+      - /dev/hisi_hdc
+    volumes:
+      - /usr/local/dcmi:/usr/local/dcmi
+      - /usr/local/sbin/npu-smi:/usr/local/bin/npu-smi:ro
+      - /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro
+      - /etc/hccn.conf:/etc/hccn.conf:ro
+      - ${MODEL_ROOT:-/data1/models}/MiniMax-H3:/data1/models/MiniMax-H3
+      - .:/workspace

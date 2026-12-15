@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+/output/
+/input/
+!/input/example.png
+/models/
+/temp/
+# [minimax-ascend-stack 覆盖] vendored 树的 custom_nodes（含 Turbo/Upscaler/zcode 节点）
+# 与 extra_model_paths.yaml 是部署关键内容，全部入库，不再按上游惯例忽略。
+# 运行时上传的节点（web 用户安装类）不在此目录产生，规则无需保留。
+/.vs
+.vscode/
+.idea/
+venv*/
+.venv/
+/web/extensions/*
+!/web/extensions/logging.js.example
+!/web/extensions/core/
+/tests-ui/data/object_info.json
+/user/
+*.log
+web_custom_versions/
+.DS_Store
+filtered-openapi.yaml
+uv.lock
+.comfy_environment

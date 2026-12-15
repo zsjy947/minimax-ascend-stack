@@ -1,0 +1,465 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "MiniMax-H3-Image 生图 / 编辑 API",
+    "description": "MiniMax-H3-Image（vLLM-Omni 部署，Ascend 910B 双卡 TP2）的文生图与参考图编辑接口，OpenAI Images API 风格。\n\n## 接口总览\n| 接口 | 用途 | Content-Type | 实测耗时（1024²，双卡） |\n|---|---|---|---|\n| POST /v1/images/generations | 文生图 t2i | application/json | ~10-12s（2:3 竖版） |\n| POST /v1/images/edits | 参考图编辑 / 图生图 | multipart/form-data | ~13-15s（832x1216） |\n\n## 关键约束（实测，违反会被拒绝或无效）\n- `num_inference_steps`：只能省略或传 **6**（6 步蒸馏），其它值被拒绝。\n- `guidance_scale`：只能省略或传 **1**（CFG 已蒸馏），其它值被拒绝。\n- `negative_prompt`：**不支持**，传了会被拒绝。反向控制用正向锁定描述或显式否定句（模型为 Qwen3-VL 编码器，能理解中文否定句）。\n- `size`：必填 `WIDTHxHEIGHT`，**两边都必须是 32 的倍数**，返回图严格等于该尺寸。\n- `prompt`：完整自然语言详述，截断至 **4096 token**；中文原生支持。\n- edit 时 prompt 中用 `Picture 1`、`Picture 2`… 指代按上传顺序排列的参考图（每个 `image` 表单字段一张，1–9 张）。\n- **可复现性**：固定 `seed` + `generator_device=cpu`；同 seed 同 prompt 输出可复现（跨机/单双卡浮点归约顺序不同会有细微差异，属预期）。\n- 首个请求偏慢属预期（权重分层预取 + 冷读）。\n\n## 官方推荐尺寸（t2i / edit 通用）\n有效工作区间约 4–20 MP，最佳约 16 MP：\n\n| 比例 | 横版 | 竖版 |\n|---|---|---|\n| 1:1 | 4096x4096 | — |\n| 4:3 | 4736x3552 | 3552x4736 |\n| 3:2 | 5024x3360 | 3360x5024 |\n| 16:9 | 5472x3072 | 3072x5472 |\n| 21:9 | 6272x2688 | 2688x6272 |\n| 2:3（立绘常用） | — | 832x1216 / 1024x1536 / 1664x2496 |\n\n> 小尺寸请求（如 1024x1024）默认按同比在更大画布（`extra_args.min_generation_area` 默认 2048×2048）生成后 LANCZOS 缩回，edit 场景建议直接按参考图尺寸请求（跳过回缩，与参考图对齐最好）。\n\n## Apifox 导入\n项目设置 → 导入数据 → OpenAPI / Swagger → 选择本文件（`智能识别` 或指定 OpenAPI 格式）。",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://${HOST_IP}:18089",
+      "description": "内网部署机（910B 双卡 TP2）"
+    },
+    {
+      "url": "http://127.0.0.1:18089",
+      "description": "部署机本机"
+    }
+  ],
+  "tags": [
+    {
+      "name": "images",
+      "description": "图像生成相关接口"
+    }
+  ],
+  "paths": {
+    "/v1/images/generations": {
+      "post": {
+        "tags": [
+          "images"
+        ],
+        "summary": "文生图（t2i）",
+        "operationId": "createImage",
+        "description": "OpenAI Images 风格的文生图接口。JSON 请求体，返回 base64 编码图片。\n\n**curl 示例**\n```bash\ncurl -fsS http://${HOST_IP}:18089/v1/images/generations \\\n  -H 'Content-Type: application/json' \\\n  -d '{\n    \"model\": \"MiniMaxAI/MiniMax-H3-Image\",\n    \"prompt\": \"二次元动漫风格立绘插画……\",\n    \"size\": \"1024x1536\",\n    \"seed\": 42,\n    \"response_format\": \"b64_json\"\n  }' | jq -er '.data[0].b64_json' | base64 -d > out.png\n```\n\n**Python 示例**\n```python\nimport base64, requests\nr = requests.post(\n    \"http://${HOST_IP}:18089/v1/images/generations\",\n    json={\n        \"model\": \"MiniMaxAI/MiniMax-H3-Image\",\n        \"prompt\": \"二次元动漫风格立绘插画，……\",\n        \"size\": \"1024x1536\",\n        \"seed\": 42,\n        \"response_format\": \"b64_json\",\n    },\n    timeout=600,\n)\nr.raise_for_status()\nout.write_bytes(base64.b64decode(r.json()[\"data\"][0][\"b64_json\"]))\n```\n\n## 直接预览图片\n**本文件的请求示例已默认 `response_format=file`**：服务直接返回 image/png 图片二进制，Apifox「返回响应」面板自动渲染图片预览，点「发送」即可看到图。\n如需拿到 base64（供脚本解码），把 response_format 改回 `b64_json`，返回 JSON 取 `data[0].b64_json`；并可在「后置操作 → 自定义脚本」加：\n```js\nconst b64 = pm.response.json().data[0].b64_json;\npm.visualizer.set(`<img style='max-width:100%' src='data:image/png;base64,${b64}'>`);\n```\n运行后切到「可视化结果」标签预览。\n",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageGenerationRequest"
+              },
+              "examples": {
+                "动漫立绘2比3": {
+                  "summary": "2:3 竖版立绘（项目常用）",
+                  "value": {
+                    "model": "MiniMaxAI/MiniMax-H3-Image",
+                    "prompt": "二次元动漫风格立绘插画，日系动画赛璐璐平涂上色，清晰利落的勾线，动漫式大眼睛，精致国风动漫插画。画面中是一位……（完整自然语言描述）。画面是腰部以上的半身像构图……背景是干净的暖米色渐变纯色背景。人物居中，服装细节清晰精细，高质量精细动漫插画。",
+                    "size": "1024x1536",
+                    "seed": 42,
+                    "response_format": "file"
+                  }
+                },
+                "极简请求": {
+                  "summary": "只传必填项",
+                  "value": {
+                    "model": "MiniMaxAI/MiniMax-H3-Image",
+                    "prompt": "A cinematic photo of a lighthouse at dawn",
+                    "size": "1024x1024",
+                    "response_format": "file"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功。**默认（response_format=file）返回 image/png 图片二进制**，Apifox 返回响应面板直接渲染图片预览。若传 response_format=b64_json，则返回 application/json 的 ImagesResponse（图片在 data[0].b64_json）。",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary",
+                  "description": "PNG 图片二进制。响应头 content-type: image/png、content-disposition: attachment; filename=\"image_xxx.png\""
+                },
+                "example": "(PNG 二进制，Apifox 自动渲染预览)"
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImagesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    },
+    "/v1/images/edits": {
+      "post": {
+        "tags": [
+          "images"
+        ],
+        "summary": "参考图编辑（edit / 图生图）",
+        "operationId": "editImage",
+        "description": "multipart/form-data 上传 1–9 张参考图 + 指令 prompt，返回编辑后的图片。**带图即 edit**：同一服务地址，走 `/v1/images/edits`。\n\n## prompt 写法（关键）\n- 用 `Picture 1`、`Picture 2`… 指代第 N 张上传的参考图（上传顺序 = `image` 表单字段的出现顺序）。\n- 推荐两段式指令：先声明**保持不变**的部分（五官/发型/服装配色/画风），再声明**只修改**的部分（姿势/服装状态/神态/背景）。\n- 中文 prompt 原生支持；风格与身份由参考图锚定，指令只需描述改动。\n\n**curl 示例**\n```bash\ncurl -fsS http://${HOST_IP}:18089/v1/images/edits \\\n  -F 'model=MiniMaxAI/MiniMax-H3-Image' \\\n  -F 'image=@base.png;type=image/png' \\\n  -F 'prompt=Edit Picture 1: change the time of day to night, add a starry sky and a bright full moon over the sea, keep the lighthouse and cliff composition unchanged' \\\n  -F 'size=1024x1024' \\\n  -F 'seed=1234' -F 'generator_device=cpu' \\\n  -F 'response_format=b64_json' -F 'output_format=png' \\\n  | jq -er '.data[0].b64_json' | base64 -d > edit.png\n```\n\n**Python 示例（requests，多部分表单）**\n```python\nimport base64, requests\nfiles = {\n    \"model\": (None, \"MiniMaxAI/MiniMax-H3-Image\"),\n    \"image\": (\"base.png\", open(\"base.png\", \"rb\").read(), \"image/png\"),\n    \"prompt\": (None, \"参考 Picture 1 的人物与画风做局部修改。保持不变：……只修改：……\"),\n    \"size\": (None, \"832x1216\"),\n    \"seed\": (None, \"42\"),\n    \"response_format\": (None, \"b64_json\"),\n    \"output_format\": (None, \"png\"),\n}\nr = requests.post(\"http://${HOST_IP}:18089/v1/images/edits\", files=files, timeout=600)\nr.raise_for_status()\nout.write_bytes(base64.b64decode(r.json()[\"data\"][0][\"b64_json\"]))\n```\n\n**多张参考图**：再追加一个 `image` 字段即为 Picture 2（requests 中 files 的 image 键改为列表传入）。\n\n**实测提示**\n- edit 建议直接按参考图尺寸请求 `size`（如 832x1216），跳过画布回缩，输出与参考图对齐最好；RGBA 参考图输出为实底 RGB。\n- 姿势/景别改动幅度大时输出构图会随指令重排（如全身坐姿会拉远镜头）；要锁定构图需在 prompt 中显式写「构图与镜头距离保持不变」。\n\n## 直接预览图片\n**本文件的请求示例已默认 `response_format=file`**：服务直接返回 image/png 图片二进制，Apifox「返回响应」面板自动渲染图片预览，点「发送」即可看到图。\n如需拿到 base64（供脚本解码），把 response_format 改回 `b64_json`，返回 JSON 取 `data[0].b64_json`；并可在「后置操作 → 自定义脚本」加：\n```js\nconst b64 = pm.response.json().data[0].b64_json;\n**预览返回的图片（b64_json）**：在接口「后置操作 → 自定义脚本」里加：\n```js\nconst j = pm.response.json();\npm.visualizer.set('<img src=\"data:image/png;base64,' + j.data[0].b64_json + '\">');\n```\n返回「预览」标签页即可直接看到图。file 二进制直出模式仅生图接口 /v1/images/generations 支持。\n```\n运行后切到「可视化结果」标签预览。\n\n\n**多张参考图传法**：form-data 中重复添加多个同名 `image` 字段（每行点「选文件」），服务端按顺序识别为 Picture 1…Picture 9。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageEditForm"
+              },
+              "encoding": {
+                "image": {
+                  "contentType": "image/png, image/jpeg, image/webp"
+                }
+              },
+              "examples": {
+                "同装换姿立绘": {
+                  "summary": "单参考图 · 局部修改（项目常用）",
+                  "value": {
+                    "model": "MiniMaxAI/MiniMax-H3-Image",
+                    "image": "(binary) base.png",
+                    "prompt": "参考 Picture 1 的人物与画风做局部修改。保持完全不变：她的长相五官、发型与发饰款式、服装的颜色与款式，以及二次元动漫赛璐璐平涂画风。只修改姿势与神态：她坐在绣墩上身体微微前倾靠近镜头，双手把腰间红丝绦的蝶形结提起送到唇边轻咬，抬眼上望，脸颊绯红蔓延到耳根。画面保持二次元动漫风格立绘插画、赛璐璐平涂上色、清晰勾线，干净的暖米色渐变纯色背景。",
+                    "size": "832x1216",
+                    "seed": "42",
+                    "response_format": "b64_json",
+                    "output_format": "png"
+                  }
+                },
+                "风格迁移改景": {
+                  "summary": "官方示例 · 改时间与天空",
+                  "value": {
+                    "model": "MiniMaxAI/MiniMax-H3-Image",
+                    "image": "(binary) t2i-1024.png",
+                    "prompt": "Edit Picture 1: change the time of day to night, add a starry sky and a bright full moon over the sea, keep the lighthouse and cliff composition unchanged",
+                    "size": "1024x1024",
+                    "seed": "1234",
+                    "generator_device": "cpu",
+                    "response_format": "b64_json",
+                    "output_format": "png"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功。**默认（response_format=file）返回 image/png 图片二进制**，Apifox 返回响应面板直接渲染图片预览。若传 response_format=b64_json，则返回 application/json 的 ImagesResponse（图片在 data[0].b64_json）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImagesResponse"
+                },
+                "description": "edit 接口固定返回 JSON（b64_json），不支持 file 二进制模式（该模式仅 /v1/images/generations 支持）。"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "responses": {
+      "BadRequest": {
+        "description": "参数非法被拒绝。实测触发：response_format 传 url（仅支持 b64_json/file）、negative_prompt 传入、num_inference_steps ≠ 6、guidance_scale ≠ 1、size 两边不是 32 的倍数、edit 的 image 数量越界。返回体为实测真实结构：",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": {
+                "message": "1 validation error:\n  {'type': 'value_error', 'loc': 'body.response_format', 'msg': \"Value error, Only 'b64_json' or 'file' response format is supported, got: ResponseFormat.URL\"}",
+                "type": "Bad Request",
+                "param": "body.response_format",
+                "code": 400
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ImageGenerationRequest": {
+        "type": "object",
+        "required": [
+          "model",
+          "prompt",
+          "size"
+        ],
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "模型 ID，固定值。",
+            "default": "MiniMaxAI/MiniMax-H3-Image",
+            "enum": [
+              "MiniMaxAI/MiniMax-H3-Image"
+            ]
+          },
+          "prompt": {
+            "type": "string",
+            "description": "整图自然语言详述。截断至 4096 token。中文原生支持。想要动漫风必须显式风格锚定（如「二次元动漫风格立绘插画，日系动画赛璐璐平涂上色」），否则默认先验偏写实照片。",
+            "maxLength": 20000,
+            "example": "二次元动漫风格立绘插画，日系动画赛璐璐平涂上色，清晰利落的勾线，动漫式大眼睛，精致国风动漫插画。画面中是……背景是干净的暖米色渐变纯色背景。人物居中，服装细节清晰精细，高质量精细动漫插画。"
+          },
+          "size": {
+            "type": "string",
+            "description": "画布尺寸 `WIDTHxHEIGHT`，两边都必须是 32 的倍数；返回图严格等于该尺寸。推荐：4096x4096、4736x3552、5024x3360、5472x3072、6272x2688 及各自竖版；2:3 立绘常用 832x1216 / 1024x1536。",
+            "pattern": "^\\d+x\\d+$",
+            "example": "1024x1536"
+          },
+          "seed": {
+            "type": "integer",
+            "description": "随机种子。固定 seed + 同 prompt 可复现输出；配合 generator_device=cpu 跨机复现最稳。",
+            "example": 42
+          },
+          "response_format": {
+            "type": "string",
+            "default": "file",
+            "enum": [
+              "b64_json",
+              "file"
+            ],
+            "description": "返回格式。**默认 file：直接返回 image/png 图片二进制**，Apifox/浏览器可直接渲染预览；传 b64_json 则返回 JSON（图片在 data[0].b64_json）。不支持 url，传了会 400。"
+          },
+          "output_format": {
+            "type": "string",
+            "description": "输出图片编码格式，png 实测可用。",
+            "enum": [
+              "png",
+              "jpeg",
+              "webp"
+            ],
+            "example": "png"
+          },
+          "num_inference_steps": {
+            "type": "integer",
+            "description": "采样步数。只能省略或传 6（6 步蒸馏），其它值会被拒绝。",
+            "enum": [
+              6
+            ],
+            "example": 6
+          },
+          "guidance_scale": {
+            "type": "number",
+            "description": "CFG 引导系数。只能省略或传 1（CFG 已蒸馏），其它值会被拒绝。",
+            "enum": [
+              1
+            ],
+            "example": 1
+          },
+          "generator_device": {
+            "type": "string",
+            "description": "随机数发生器所在设备，传 cpu 保证跨机可复现（t2i JSON 体中同样可传）。",
+            "enum": [
+              "cpu",
+              "npu"
+            ],
+            "example": "cpu"
+          },
+          "extra_args.min_generation_area": {
+            "type": "integer",
+            "description": "最小画布面积（像素²，32²–4096²），默认 4194304（2048×2048）。小尺寸请求按同比在更大画布生成后 LANCZOS 缩回。",
+            "example": 4194304
+          }
+        }
+      },
+      "ImageEditForm": {
+        "type": "object",
+        "required": [
+          "model",
+          "image",
+          "prompt",
+          "size"
+        ],
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "模型 ID，固定值。",
+            "default": "MiniMaxAI/MiniMax-H3-Image",
+            "enum": [
+              "MiniMaxAI/MiniMax-H3-Image"
+            ]
+          },
+          "image": {
+            "type": "string",
+            "format": "binary",
+            "description": "参考图文件（选图上传，png/jpeg/webp）。支持 1–9 张：在 Apifox 的 form-data 参数列表里**重复添加多行同名 image 字段**，每行选一个文件；上传顺序即 prompt 中的 Picture 1…Picture 9。edit 建议直接按参考图尺寸请求 size。"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "编辑指令。用 Picture 1…Picture 9 指代参考图，截断至 4096 token。推荐 keep/change 两段式：先列保持不变的要素，再写只修改的要素；中文原生支持。",
+            "maxLength": 20000,
+            "example": "参考 Picture 1 的人物与画风做局部修改。保持完全不变：……只修改姿势与神态：……"
+          },
+          "size": {
+            "type": "string",
+            "description": "输出尺寸 `WIDTHxHEIGHT`（32 的倍数）。建议与参考图尺寸一致（如 832x1216），跳过画布回缩。",
+            "pattern": "^\\d+x\\d+$",
+            "example": "832x1216"
+          },
+          "seed": {
+            "type": "string",
+            "description": "随机种子（表单字段，字符串形式传递）。固定 seed + 同参考图 + 同指令可复现。",
+            "example": "42"
+          },
+          "response_format": {
+            "type": "string",
+            "default": "b64_json",
+            "enum": [
+              "b64_json"
+            ],
+            "description": "**edit 接口仅支持 b64_json**（默认即为 b64_json，可不传）。传 file 或其他值会 400：`Only response_format 'b64_json' is supported now.` 图片在返回 JSON 的 data[0].b64_json 里；想直接预览用后置脚本（见接口说明）。"
+          },
+          "output_format": {
+            "type": "string",
+            "description": "输出图片编码格式，png 实测可用。RGBA 参考图输出为实底 RGB。",
+            "enum": [
+              "png",
+              "jpeg",
+              "webp"
+            ],
+            "example": "png"
+          },
+          "generator_device": {
+            "type": "string",
+            "description": "随机数发生器所在设备，传 cpu 保证跨机可复现。",
+            "enum": [
+              "cpu",
+              "npu"
+            ],
+            "example": "cpu"
+          },
+          "num_inference_steps": {
+            "type": "string",
+            "description": "采样步数，只能省略或传 6（表单字段，字符串形式传递）。",
+            "enum": [
+              "6"
+            ]
+          },
+          "guidance_scale": {
+            "type": "string",
+            "description": "CFG 引导系数，只能省略或传 1（表单字段，字符串形式传递）。",
+            "enum": [
+              "1"
+            ]
+          },
+          "extra_args.min_generation_area": {
+            "type": "string",
+            "description": "最小画布面积（像素²，32²–4096²），默认 4194304；小尺寸按同比放大画布生成后 LANCZOS 缩回（表单字段，字符串形式传递）。",
+            "example": "4194304"
+          }
+        }
+      },
+      "ImagesResponse": {
+        "type": "object",
+        "required": [
+          "created",
+          "data",
+          "output_format",
+          "size"
+        ],
+        "properties": {
+          "created": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix 时间戳，实测必返。",
+            "example": 1795075588
+          },
+          "data": {
+            "type": "array",
+            "description": "生成结果数组（当前每次 1 张）。",
+            "items": {
+              "type": "object",
+              "properties": {
+                "b64_json": {
+                  "type": "string",
+                  "description": "完整图片 base64（response_format=b64_json 时有值）。",
+                  "example": "iVBORw0KGgoAAAANSUhEUg…"
+                },
+                "url": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "占位字段，b64_json 模式下实测为 null（请求级不支持 url 返回）。"
+                },
+                "revised_prompt": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "占位字段，实测为 null。"
+                }
+              }
+            }
+          },
+          "output_format": {
+            "type": "string",
+            "description": "实际输出编码格式。",
+            "example": "png"
+          },
+          "size": {
+            "type": "string",
+            "description": "实际输出尺寸。",
+            "example": "1024x1536"
+          },
+          "cot_output": {
+            "type": "string",
+            "nullable": true,
+            "description": "编码器思维链输出（默认关闭，实测为 null）。"
+          },
+          "metrics": {
+            "type": "object",
+            "description": "性能指标。",
+            "properties": {
+              "stage_durations": {
+                "type": "object",
+                "description": "各阶段耗时（毫秒）。",
+                "properties": {
+                  "queue_wait_ms": {
+                    "type": "number",
+                    "description": "排队等待耗时",
+                    "example": 0.47
+                  },
+                  "stage_0_gen_ms": {
+                    "type": "number",
+                    "description": "生成阶段耗时",
+                    "example": 9258.0
+                  }
+                }
+              },
+              "peak_memory_mb": {
+                "type": "number",
+                "description": "峰值显存（MB）",
+                "example": 35506.0
+              }
+            }
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string",
+                "description": "错误详情（pydantic 校验原文）"
+              },
+              "type": {
+                "type": "string",
+                "description": "固定 'Bad Request'",
+                "example": "Bad Request"
+              },
+              "param": {
+                "type": "string",
+                "description": "出错参数路径",
+                "example": "body.response_format"
+              },
+              "code": {
+                "type": "integer",
+                "description": "HTTP 状态码",
+                "example": 400
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
