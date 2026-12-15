@@ -1,24 +1,39 @@
-# H3-Image 服务：vLLM-Omni（MiniMax-H3-Image 文生图 / 编辑，端口 18089）——单卡基座
-# 只挂 davinci3（.env H3IMAGE_DAVINCI_0）；NUM_GPUS=1 / ASCEND_DEVICES=0 写死，不设 env 开关。
-# 双卡（双 NPU）用独立完整版，二选一不叠加：
-#   docker compose -f docker-compose.h3-image-2npu.yml up -d
-#   逻辑卡配置（卡数 / ASCEND_DEVICES）各自写死在单卡、双卡两个 compose 文件内；
-#   第二张卡默认 davinci4，与 H3 视频服务首卡重叠，两服务双跑前先错开（.env H3IMAGE_DAVINCI_1）。
+# H3-Image 服务：vLLM-Omni（MiniMax-H3-Image 文生图 / 编辑，端口 18089）
+# 单文件双卡型：同一 service 蓝本按 profiles 分 1npu / 2npu 两个实例，容器名都是 h3-image、天然互斥。
+#   单卡（.env 默认 COMPOSE_PROFILES=1npu）：docker compose -f docker-compose.h3-image.yml up -d
+#   双卡：COMPOSE_PROFILES=2npu docker compose -f docker-compose.h3-image.yml up -d
+# 卡数/逻辑卡写死在各 profile 内（不读 .env 对应项）；物理卡号走 .env（H3IMAGE_DAVINCI_0/1）。
+# 切换卡型：先 docker rm -f h3-image（按容器名删，免纠结 profile 归属），再带目标 profile up。
+# 实验变体：docker-compose.h3-image-runtime.yml（ascend-docker-runtime 驱动，需宿主机装 runtime）。
+x-h3-image-base: &h3-image-base
+  image: quay.io/ascend/vllm-omni:minimax-h3-image
+  container_name: h3-image
+  user: root
+  network_mode: host
+  ipc: host
+  shm_size: "2000g"
+  stdin_open: true
+  tty: true
+  command: ["bash", "/workspace/image-service/run.sh"]
+  volumes:
+    - /usr/local/dcmi:/usr/local/dcmi
+    - /usr/local/sbin/npu-smi:/usr/local/bin/npu-smi:ro
+    - /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro
+    - /etc/hccn.conf:/etc/hccn.conf:ro
+    - ${MODEL_ROOT:-/data1/models}:/data1/models
+    - .:/workspace
+
+x-h3-image-env: &h3-image-env
+  MODEL_ROOT: ${MODEL_ROOT:-/data1/models}
+  H3IMAGE_PORT: ${H3IMAGE_PORT:-18089}
+  H3IMAGE_MODEL_NAME: ${H3IMAGE_MODEL_NAME:-MiniMaxAI/MiniMax-H3-Image}
+
 services:
-  h3-image:
-    image: quay.io/ascend/vllm-omni:minimax-h3-image
-    container_name: h3-image
-    user: root
-    network_mode: host
-    ipc: host
-    shm_size: "2000g"
-    stdin_open: true
-    tty: true
-    command: ["bash", "/workspace/image-service/run.sh"]
+  h3-image-1npu:
+    <<: *h3-image-base
+    profiles: ["1npu"]
     environment:
-      MODEL_ROOT: ${MODEL_ROOT:-/data1/models}
-      H3IMAGE_PORT: ${H3IMAGE_PORT:-18089}
-      H3IMAGE_MODEL_NAME: ${H3IMAGE_MODEL_NAME:-MiniMaxAI/MiniMax-H3-Image}
+      <<: *h3-image-env
       H3IMAGE_NUM_GPUS: 1
       H3IMAGE_ASCEND_DEVICES: 0
     devices:
@@ -26,10 +41,17 @@ services:
       - /dev/davinci_manager
       - /dev/devmm_svm
       - /dev/hisi_hdc
-    volumes:
-      - /usr/local/dcmi:/usr/local/dcmi
-      - /usr/local/sbin/npu-smi:/usr/local/bin/npu-smi:ro
-      - /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro
-      - /etc/hccn.conf:/etc/hccn.conf:ro
-      - ${MODEL_ROOT:-/data1/models}:/data1/models
-      - .:/workspace
+
+  h3-image-2npu:
+    <<: *h3-image-base
+    profiles: ["2npu"]
+    environment:
+      <<: *h3-image-env
+      H3IMAGE_NUM_GPUS: 2
+      H3IMAGE_ASCEND_DEVICES: 0,1
+    devices:
+      - /dev/davinci${H3IMAGE_DAVINCI_0:-3}
+      - /dev/davinci${H3IMAGE_DAVINCI_1:-4}
+      - /dev/davinci_manager
+      - /dev/devmm_svm
+      - /dev/hisi_hdc

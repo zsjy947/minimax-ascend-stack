@@ -36,12 +36,18 @@ cp .env.template .env          # 按需修改
 docker compose -f docker-compose.h3.yml up -d --build
 curl -s http://127.0.0.1:8189/system_stats | head -c 200
 
-# H3-Image（vLLM-Omni；单卡基座只挂 H3IMAGE_DAVINCI_0）
+# H3-Image（单文件双卡型 profiles；.env 默认 COMPOSE_PROFILES=1npu）
 docker compose -f docker-compose.h3-image.yml up -d
 curl -s http://127.0.0.1:18089/v1/models | head -c 200
 
-# H3-Image 双 NPU（完整版独立启动，双卡参数写死不读 .env；第二卡默认 davinci4，与 H3 视频首卡重叠，双跑前 .env 错开）
-docker compose -f docker-compose.h3-image-2npu.yml up -d
+# H3-Image 双 NPU（第二卡默认 davinci4，与 H3 视频首卡重叠，双跑前 .env 错开）
+COMPOSE_PROFILES=2npu docker compose -f docker-compose.h3-image.yml up -d
+
+# 切换卡型：容器名固定 h3-image，直接按名删再带目标 profile up，免纠结 profile 归属
+docker rm -f h3-image
+
+# 实验变体（需宿主机 ascend-docker-runtime；单/双卡命令一致，卡数由 H3IMAGE_DAVINCIES 驱动）
+docker compose -f docker-compose.h3-image-runtime.yml up -d
 ```
 
 ## 服务管理

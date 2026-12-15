@@ -3,8 +3,21 @@
 set -euo pipefail
 
 MODEL="${MODEL_ROOT:-/data1/models}/MiniMax-H3-Image"
-NUM_GPUS="${H3IMAGE_NUM_GPUS:-1}"
-export ASCEND_RT_VISIBLE_DEVICES="${H3IMAGE_ASCEND_DEVICES:-0}"
+
+# 卡数与锁卡推导，按 compose 变体二选一：
+# - runtime 变体（docker-compose.h3-image-runtime.yml 注入 H3IMAGE_ASCEND_RUNTIME=true）：
+#   从 ASCEND_VISIBLE_DEVICES 物理卡列表（如 "3,4"）推导卡数，容器内逻辑卡恒为 0..N-1；
+# - profiles 变体（docker-compose.h3-image.yml）：直接用 service 显式注入的
+#   H3IMAGE_NUM_GPUS / H3IMAGE_ASCEND_DEVICES。
+# 注意不能按「ASCEND_VISIBLE_DEVICES 是否为空」判分支——基础镜像可能 bake 该变量。
+if [[ "${H3IMAGE_ASCEND_RUNTIME:-}" == "true" ]]; then
+    IFS=',' read -ra _DEVS <<< "${ASCEND_VISIBLE_DEVICES:-3}"
+    NUM_GPUS="${#_DEVS[@]}"
+    export ASCEND_RT_VISIBLE_DEVICES="$(seq -s, 0 $((NUM_GPUS - 1)))"
+else
+    NUM_GPUS="${H3IMAGE_NUM_GPUS:-1}"
+    export ASCEND_RT_VISIBLE_DEVICES="${H3IMAGE_ASCEND_DEVICES:-0}"
+fi
 export PYTHONDONTWRITEBYTECODE=1
 export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
