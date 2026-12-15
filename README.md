@@ -4,7 +4,7 @@ MiniMax H3 系列模型在昇腾 Atlas 910B 上的部署与运行栈，包含两
 
 | 服务 | 模型 | 框架 | 端口 | compose |
 |---|---|---|---|---|
-| H3 视频 | MiniMax-H3（视频 + 原生立体声） | ComfyUI 多卡 NPU | 8189 | `compose.h3.yml` |
+| H3 视频 | MiniMax-H3（视频 + 原生立体声） | ComfyUI 多卡 NPU | 8189 | `compose.h3.yml`（runtime 驱动） |
 | H3 图像 | MiniMax-H3-Image（文生图 / 编辑） | vLLM-Omni | 18089 | `compose.h3-image.yml`（runtime 默认）；多机分发 `compose.h3-image-profiles.yml` |
 
 ## 基线锁定（重要）
@@ -32,7 +32,8 @@ cd ComfyUI && git apply ../patch/comfy-ui-changes.patch
 ```bash
 cp .env.template .env          # 按需修改
 
-# H3 视频（ComfyUI；卡号经 .env：物理挂载 H3_DAVINCI_0..3，逻辑卡 H3_NPU_DEVICES）
+# H3 视频（ComfyUI；runtime 驱动：H3_DAVINCIES 物理卡号列表默认 4-7，
+# 逻辑卡按挂载卡数自动推导，H3_NPU_DEVICES 可显式覆盖）
 docker compose -f compose.h3.yml up -d --build
 curl -s http://127.0.0.1:8189/system_stats | head -c 200
 
