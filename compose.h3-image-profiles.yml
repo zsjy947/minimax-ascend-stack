@@ -1,10 +1,12 @@
-# H3-Image 服务：vLLM-Omni（MiniMax-H3-Image 文生图 / 编辑，端口 18089）
-# 单文件双卡型：同一 service 蓝本按 profiles 分 1npu / 2npu 两个实例，容器名都是 h3-image、天然互斥。
-#   单卡（.env 默认 COMPOSE_PROFILES=1npu）：docker compose -f docker-compose.h3-image.yml up -d
-#   双卡：COMPOSE_PROFILES=2npu docker compose -f docker-compose.h3-image.yml up -d
-# 卡数/逻辑卡写死在各 profile 内（不读 .env 对应项）；物理卡号走 .env（H3IMAGE_DAVINCI_0/1）。
+# H3-Image 服务（多机分发变体）：YAML 锚点蓝本 + profiles 分 1npu / 2npu，显式挂载设备与驱动，
+# 不依赖宿主机 ascend-docker-runtime——适合无法保证 runtime 环境的分发场景。
+# 本机默认形态是 compose.h3-image.yml（runtime 版）；用本变体时的命令：
+#   单卡：COMPOSE_PROFILES=1npu docker compose -f compose.h3-image-profiles.yml up -d
+#   双卡：COMPOSE_PROFILES=2npu docker compose -f compose.h3-image-profiles.yml up -d
+# 卡数/逻辑卡写死在各 profile 内（.env 的 H3IMAGE_DAVINCIES 对本文件无效）；
+# 物理卡号走 .env 的 H3IMAGE_DAVINCI_0/1（模板中为注释态）。
+# 注意：两个 service 都有 profiles 门控，COMPOSE_PROFILES 不设则 up -d 一个服务都不起。
 # 切换卡型：先 docker rm -f h3-image（按容器名删，免纠结 profile 归属），再带目标 profile up。
-# 实验变体：docker-compose.h3-image-runtime.yml（ascend-docker-runtime 驱动，需宿主机装 runtime）。
 x-h3-image-base: &h3-image-base
   image: quay.io/ascend/vllm-omni:minimax-h3-image
   container_name: h3-image

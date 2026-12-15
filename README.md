@@ -4,8 +4,8 @@ MiniMax H3 系列模型在昇腾 Atlas 910B 上的部署与运行栈，包含两
 
 | 服务 | 模型 | 框架 | 端口 | compose |
 |---|---|---|---|---|
-| H3 视频 | MiniMax-H3（视频 + 原生立体声） | ComfyUI 多卡 NPU | 8189 | `docker-compose.h3.yml` |
-| H3 图像 | MiniMax-H3-Image（文生图 / 编辑） | vLLM-Omni | 18089 | `docker-compose.h3-image.yml` |
+| H3 视频 | MiniMax-H3（视频 + 原生立体声） | ComfyUI 多卡 NPU | 8189 | `compose.h3.yml` |
+| H3 图像 | MiniMax-H3-Image（文生图 / 编辑） | vLLM-Omni | 18089 | `compose.h3-image.yml`（runtime 默认）；多机分发 `compose.h3-image-profiles.yml` |
 
 ## 基线锁定（重要）
 
@@ -33,21 +33,20 @@ cd ComfyUI && git apply ../patch/comfy-ui-changes.patch
 cp .env.template .env          # 按需修改
 
 # H3 视频（ComfyUI；卡号经 .env：物理挂载 H3_DAVINCI_0..3，逻辑卡 H3_NPU_DEVICES）
-docker compose -f docker-compose.h3.yml up -d --build
+docker compose -f compose.h3.yml up -d --build
 curl -s http://127.0.0.1:8189/system_stats | head -c 200
 
-# H3-Image（单文件双卡型 profiles；.env 默认 COMPOSE_PROFILES=1npu）
-docker compose -f docker-compose.h3-image.yml up -d
+# H3-Image 默认（runtime 驱动；卡号列表 H3IMAGE_DAVINCIES=3 单卡 / 3,4 双卡，命令一致；
+# 需宿主机 ascend-docker-runtime。物理卡号语义实测见 compose.h3-image.yml 文件头）
+docker compose -f compose.h3-image.yml up -d
 curl -s http://127.0.0.1:18089/v1/models | head -c 200
 
-# H3-Image 双 NPU（第二卡默认 davinci4，与 H3 视频首卡重叠，双跑前 .env 错开）
-COMPOSE_PROFILES=2npu docker compose -f docker-compose.h3-image.yml up -d
+# H3-Image profiles 变体（多机分发，不依赖 ascend-docker-runtime；两个 profile 都门控，
+# 不设 COMPOSE_PROFILES 则 up -d 不起任何服务）
+COMPOSE_PROFILES=2npu docker compose -f compose.h3-image-profiles.yml up -d
 
-# 切换卡型：容器名固定 h3-image，直接按名删再带目标 profile up，免纠结 profile 归属
+# 切换卡型/变体：容器名固定 h3-image，先按名删再 up
 docker rm -f h3-image
-
-# 实验变体（需宿主机 ascend-docker-runtime；单/双卡命令一致，卡数由 H3IMAGE_DAVINCIES 驱动）
-docker compose -f docker-compose.h3-image-runtime.yml up -d
 ```
 
 ## 服务管理
@@ -62,14 +61,15 @@ bash /workspace/runtime/stop_comfyui-4npu.sh
 tail -f /workspace/runtime/comfyui-4npu-8189.log
 
 # H3-Image：日志走 docker logs，重启即
-docker compose -f docker-compose.h3-image.yml restart
+docker compose -f compose.h3-image.yml restart
 ```
 
 ## 目录结构
 
 ```
-├── docker-compose.h3.yml        # H3 视频服务（build: docker/h3.Dockerfile）
-├── docker-compose.h3-image.yml  # H3 图像服务（官方镜像 + image-service/run.sh 前台托管）
+├── compose.h3.yml                 # H3 视频服务（build: docker/h3.Dockerfile）
+├── compose.h3-image.yml           # H3 图像服务默认（ascend-docker-runtime 驱动 + run.sh 前台托管）
+├── compose.h3-image-profiles.yml  # H3 图像 profiles 变体（多机分发，显式挂载不依赖 runtime）
 ├── docker/h3.Dockerfile         # 预烘焙 Python 依赖的 H3 镜像
 ├── image-service/run.sh         # H3-Image 服务入口（compose 前台进程）
 ├── ComfyUI/                     # vendored ComfyUI 整树（基线见上表）

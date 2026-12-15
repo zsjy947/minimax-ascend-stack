@@ -1,21 +1,22 @@
-# H3-Image 服务（实验变体）：ascend-docker-runtime 驱动，单 service 由卡号列表驱动单/双卡。
-# ⚠️ 前置：宿主机 docker 已注册 ascend runtime（docker info | grep -i runtime 可查）。
-#    未装会直接 "unknown runtime" 启动失败——退回 docker-compose.h3-image.yml（profiles 版）即可，
-#    本文件不依赖、也不影响 profiles 版。
+# H3-Image 服务（默认形态）：ascend-docker-runtime 驱动，单 service 由卡号列表驱动单/双卡。
+# 适合宿主机装有 ascend-docker-runtime 的机器（本机实测可用）；
+# 多机分发 / 无法保证 runtime 环境的场景用 compose.h3-image-profiles.yml（显式挂载，不依赖 runtime）。
+# ⚠️ 前置：宿主机 docker 已注册 ascend runtime（docker info | grep -i runtime 可查），
+#    未装会直接 "unknown runtime" 启动失败——改用 profiles 变体。
 # 用法（单/双卡仅差 .env 或 shell 的 H3IMAGE_DAVINCIES，命令完全一致）：
 #   H3IMAGE_DAVINCIES=3   → 单卡
 #   H3IMAGE_DAVINCIES=3,4 → 双卡（注意 davinci4 与 H3 视频首卡重叠，双跑前错开）
-#   docker compose -f docker-compose.h3-image-runtime.yml up -d
+#   docker compose -f compose.h3-image.yml up -d
 # run.sh 由 H3IMAGE_ASCEND_RUNTIME=true 走 ASCEND_VISIBLE_DEVICES 推导分支：
 #   物理卡列表 -> 卡数 = 元素个数，容器内逻辑卡恒为 0..N-1（经 runtime 挂载后按序枚举）。
-# 设备/驱动挂载交给 runtime（老版本可能漏挂导致 HCCL/设备错误，届时回退 profiles 版）。
+# 设备/驱动挂载交给 runtime（老版本可能漏挂导致 HCCL/设备错误，届时回退 profiles 变体）。
 #
 # 2026-12-15 实测（910B2 8 卡机，runtime: ascend 可用）：
 # - ASCEND_VISIBLE_DEVICES 吃宿主机物理卡号：传 0,1 会挂物理 davinci0/1（其他任务的卡！）
 #   而不是容器内逻辑 0/1——逻辑号只能出现在 ASCEND_RT_VISIBLE_DEVICES 层（run.sh 已处理为 0..N-1）；
 # - runtime 按列表挂 /dev/davinciN 并保留宿主机编号，davinci_manager/devmm_svm/hisi_hdc/
 #   driver/npu-smi 由 runtime 自动挂载（探针见 davinci_manager 自动出现）；
-# - 双卡实跑：vLLM-OmniDiff 各 ~36GB 恰落物理 3/4，冒烟 9.8s@1024x1536，与 profiles 版持平。
+# - 双卡实跑：vLLM-OmniDiff 各 ~36GB 恰落物理 3/4，冒烟 9.8s@1024x1536，与 profiles 变体持平。
 services:
   h3-image:
     image: quay.io/ascend/vllm-omni:minimax-h3-image

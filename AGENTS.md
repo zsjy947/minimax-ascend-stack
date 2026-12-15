@@ -38,8 +38,8 @@
 ## 常用操作
 
 ```bash
-cp .env.template .env                                   # 首次
-docker compose -f docker-compose.h3.yml up -d --build   # H3 视频
-docker compose -f docker-compose.h3-image.yml up -d     # H3 图像
-docker exec -it comfyui-npu /bin/bash                   # 进 H3 容器
+cp .env.template .env                               # 首次
+docker compose -f compose.h3.yml up -d --build      # H3 视频
+docker compose -f compose.h3-image.yml up -d        # H3 图像（runtime 驱动，卡号 H3IMAGE_DAVINCIES）
+docker exec -it comfyui-npu /bin/bash               # 进 H3 容器
 ```
