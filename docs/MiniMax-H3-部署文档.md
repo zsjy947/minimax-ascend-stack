@@ -56,6 +56,14 @@ hf download larryvrh/MiniMax-H3-Turbo-Lora \
 └── loras/             minimax_h3_turbo_v4_step600_ema.safetensors
 ```
 
+可选项：Open-H3-Regenerate 节点的权重（共约 20GB，国内网络先 `export HF_ENDPOINT=https://hf-mirror.com`；用不到该节点可不下载）：
+
+```bash
+# 仓库根目录下执行；MODEL_ROOT 取自 .env，未设用 /data1/models
+MODEL_ROOT=/data1/models bash scripts/h3_regen_weights.sh
+# → vae/fast_h3_vae_noncausal_24l.safetensors、loras/open_h3_regenerate_2k_lora.safetensors、loras/sharp_curve_branches.safetensors
+```
+
 可选项（质量对照用，暂未下载）：`minimax_h3_ref2va_bf16.safetensors`（约 66.3 GB）、`qwen3vl_32b_minimax_h3_bf16.safetensors`（约 51.5 GB）、`minimax_h3_turbo_v4_step600.safetensors`。VAE 也可走镜像源 https://ai.gitcode.com/hf_mirrors/Comfy-Org/MiniMax-H3 。
 
 ---
@@ -273,6 +281,24 @@ bash /workspace/runtime/restart-v1.sh
 | ② FL2VA 冒烟 | 提交 9.3 节 JSON 去掉参考图字段（或官方 `fl2va_8steps_lora.json`） | 5s/768P 约 2-4 分钟 `success` |
 | ③ 图参考 Ref2VA | 9.3 节 JSON 原样（1 图，16:9，10s） | 约 13-20 分钟 `success`；日志无 BrokenBarrierError |
 | ④ 视频参考 | 9.4 节 delta 加回（1 图 + 1 视频） | 第一步不报 `3 vs 2`，日志出现 `seg_kinds=['image', 'video_audio']` |
+
+### 8.1 可选组件：Open-H3-Regenerate 节点（NPU 适配版，已随仓库 vendored）
+
+`custom_nodes/ComfyUI-Open-H3-Regenerate` 已在仓库树内，无需单独安装；下载上述权重后重启 ComfyUI 即可使用。它是 NVIDIA Open-H3-Regenerate-2K 的 ComfyUI 节点（上游 Apache-2.0，本仓库版含昇腾适配，改动清单见该目录下 `NPU_PATCHES.md`）。
+
+验收：
+
+| 检查 | 操作 | 预期 |
+|---|---|---|
+| 导入 | `grep -i "Open-H3-Regenerate" /workspace/runtime/comfyui-4npu-8189.log` | 有 `Import times` 一行，无 `Import failed` |
+| 节点 | `curl -s http://127.0.0.1:8189/object_info \| grep -o '"OpenH3Regen[A-Za-z]*"' \| sort -u` | 列出 `OpenH3RegenLora`、`OpenH3RegenSigmas` 等 |
+
+说明：
+
+- 节点的 LoRA 合并与采样（`OpenH3RegenLora`、`OpenH3RegenSigmas` 等）在 4 卡 NPU 上实测可用；其 fast VAE 解码节点（`OpenH3RegenFastVAEDecode`）可运行但比仓库自带的 4 卡并行解码更慢，不建议使用。
+- Ref2VA 草稿接 Open-H3 重绘时，须用 `OpenH3RegenRefineLatent` 锁死音频流（`silence (reference)` + `noise_mask`）、为 FL2VA 重绘底座单独编码纯文本条件，且多卡 NPU 下建议将 `curve_name` 设为 `none`（`curve_strength=0`）以避免 15s 中段崩坏与跨卡共享状态竞态。
+- 上游工作流依赖的 Sol-Attn 仅支持 CUDA，NPU 上不可用。
+- 首次使用需读入约 20GB 权重，明显慢于后续。
 
 性能基线（官方 4 卡 768P 实测）：FL2VA/Ref2VA Turbo 8 步 5s ≈ 212-265s；Ref2VA Turbo 8 步 15s pruned INT8 ≈ 455s；21 步 ≈ 945s；50 步 ≈ 2263s。首次运行需读约 66-118 GB 权重建 rank 热缓存，显著慢于后续。
 

@@ -25,7 +25,7 @@ COMFY_HOME="$(pwd)/ComfyUI" PATCH_SOURCE="$(pwd)/patch" bash patch/install_deps_
 cd ComfyUI && git apply ../patch/comfy-ui-changes.patch
 ```
 
-本仓库 vendored 树 = 上述基线 + `custom_nodes/zcode_h3_latent_tools.py`（AV latent 拆合节点）+ `custom_nodes/Comfyui_Minimax_h3_latent_Upscaler`（latent 3D 超分节点，含 NPU device 支持）+ `extra_model_paths.yaml` 权重挂接。
+本仓库 vendored 树 = 上述基线 + `custom_nodes/zcode_h3_latent_tools.py`（AV latent 拆合节点）+ `custom_nodes/Comfyui_Minimax_h3_latent_Upscaler`（latent 3D 超分节点，含 NPU device 支持）+ `custom_nodes/ComfyUI-Open-H3-Regenerate`（Open-H3-Regenerate-2K 节点，含昇腾适配，权重用 `scripts/h3_regen_weights.sh` 下载）+ `extra_model_paths.yaml` 权重挂接。
 
 ## 快速开始
 
@@ -74,7 +74,7 @@ docker compose -f compose.h3-image.yml restart
 ├── docker/h3.Dockerfile         # 预烘焙 Python 依赖的 H3 镜像
 ├── image-service/run.sh         # H3-Image 服务入口（compose 前台进程）
 ├── ComfyUI/                     # vendored ComfyUI 整树（基线见上表）
-│   ├── custom_nodes/            # 含 MiniMax-H3-Turbo、latent Upscaler、zcode_h3_latent_tools
+│   ├── custom_nodes/            # 含 MiniMax-H3-Turbo、latent Upscaler、Open-H3-Regenerate、zcode_h3_latent_tools
 │   └── extra_model_paths.yaml   # 权重挂接（容器内 /data1 路径）
 ├── patch/                       # NPU 适配交付包（补丁 / 安装脚本 / 官方工作流）
 ├── runtime/                     # ComfyUI 容器内启停脚本
