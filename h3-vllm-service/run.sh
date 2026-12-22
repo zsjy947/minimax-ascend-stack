@@ -20,6 +20,9 @@ export PYTHONDONTWRITEBYTECODE=1
 export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
 export MINDIE_SD_FA_TYPE="${MINDIE_SD_FA_TYPE:-ascend_laser_attention}"
+# 15s 长视频（尤其视频参考或高步数）在 DLO 下单次执行可能超过默认 600s，调高 DLO 集体通信超时避免误杀 worker
+export VLLM_OMNI_DLO_DP_WAVE_TIMEOUT="${VLLM_OMNI_DLO_DP_WAVE_TIMEOUT:-3600}"
+export VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS="${VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS:-3600}"
 
 if [[ ! -d "${MODEL}" ]]; then
     echo "Model weights not found: ${MODEL}（检查 .env 的 MODEL_ROOT / H3_VLLM_MODEL_SUBDIR）" >&2
