@@ -17,6 +17,8 @@
 # - runtime 按列表挂 /dev/davinciN 并保留宿主机编号，davinci_manager/devmm_svm/hisi_hdc/
 #   driver/npu-smi 由 runtime 自动挂载（探针见 davinci_manager 自动出现）；
 # - 双卡实跑：vLLM-OmniDiff 各 ~36GB 恰落物理 3/4，冒烟 9.8s@1024x1536，与 profiles 变体持平。
+name: minimax-h3-image
+
 services:
   h3-image:
     image: quay.io/ascend/vllm-omni:minimax-h3-image

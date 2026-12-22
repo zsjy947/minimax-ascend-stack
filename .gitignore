@@ -1,8 +1,9 @@
 # ---- 密钥/环境 ----
 .env
 
-# ---- ComfyUI 运行时整树（dev 分支不锁定/不 vendored ComfyUI，首次启动自动拉取最新版）----
+# ---- ComfyUI 运行时整树与持久化虚拟环境（dev 分支不锁定/不 vendored ComfyUI）----
 ComfyUI/
+.comfyui-venv/
 .comfyui_clone_tmp/
 .vllm_omni_node_tmp/
 

@@ -2,9 +2,10 @@
 
 本仓库是 MiniMax H3 系列模型在昇腾 Atlas 910B 上的部署运行栈（独立项目，可公开分发），
 在 `dev` 分支采用**前后端解耦、不锁 ComfyUI 版本**的新架构，包含三个服务：
-- **H3 视频后端**：vLLM-Omni 4 卡 NPU（全量 BF16，端口 `8190`，`compose.h3-vllm.yml`）
-- **ComfyUI 前端**：最新官方 ComfyUI + `ComfyUI-vLLM-Omni`（默认 CPU 零显存，端口 `8189`，`compose.comfyui.yml`）
-- **H3-Image 图像服务**：vLLM-Omni 单/双卡 NPU（端口 `18089`，`compose.h3-image.yml`）
+- **H3 视频全栈（`compose.h3.yml`，project `minimax-h3`）**：
+  - `vllm-omni-h3`：vLLM-Omni 4 卡 NPU（全量 BF16，端口 `8190`）
+  - `comfyui`（容器名 `comfyui-vllm-omni`）：最新官方 ComfyUI + `ComfyUI-vLLM-Omni`（默认 CPU 零显存，端口 `8189`，虚拟环境持久化在 `.comfyui-venv/`）
+- **H3-Image 图像服务（`compose.h3-image.yml`，project `minimax-h3-image`）**：vLLM-Omni 单/双卡 NPU（端口 `18089`）
 
 > 旧版锁死 ComfyUI v0.32.0 + `Ascend-SACT` 补丁的部署栈已归档在 `comfyui-v0.32-npu` 分支（及 `main`）。
 
@@ -34,9 +35,7 @@
 ## 常用操作
 
 ```bash
-cp .env.template .env                                              # 首次
-docker compose -f compose.h3-vllm.yml up -d                        # H3 视频后端（4×910B2）
-docker compose -f compose.comfyui.yml up -d                        # 最新官方 ComfyUI + ComfyUI-vLLM-Omni
-docker compose -f compose.h3-vllm.yml -f compose.comfyui.yml up -d # 前后端一键联启
-docker compose -f compose.h3-image.yml up -d                       # H3 图像服务
+cp .env.template .env                        # 首次
+docker compose -f compose.h3.yml up -d       # H3 视频全栈（vllm-omni-h3 + comfyui 单文件一键启停）
+docker compose -f compose.h3-image.yml up -d # H3 图像服务（独立 project，不产生孤儿容器告警）
 ```

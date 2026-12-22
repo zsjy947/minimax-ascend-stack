@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
 # 最新官方 ComfyUI + ComfyUI-vLLM-Omni 入口（compose 前台托管）
+# 虚拟环境持久化在 /workspace/.comfyui-venv（宿主机目录），重建容器无需重复安装依赖。
 set -euo pipefail
 
 COMFY_HOME="/workspace/ComfyUI"
+VENV_DIR="/workspace/.comfyui-venv"
+REQ_STAMP="${VENV_DIR}/.reqs.sha256"
 NODE_DIR="${COMFY_HOME}/custom_nodes/ComfyUI-vLLM-Omni"
 BUILTIN_NODE="/vllm-workspace/vllm-omni/apps/ComfyUI-vLLM-Omni"
-PYTHON_BIN="$(ls /usr/local/python3.12.13/bin/python3 2>/dev/null || which python3)"
+BASE_PYTHON="$(ls /usr/local/python3.12.13/bin/python3 2>/dev/null || which python3)"
 
 # 1. 首次启动拉取最新官方 ComfyUI（不锁版本、不打核心补丁）
 if [[ ! -f "${COMFY_HOME}/main.py" ]]; then
     echo "[comfyui] Cloning latest ComfyUI into ${COMFY_HOME}..."
-    # 若旧运行时目录已存在（如空的 input/output/user），先克隆到临时目录再合并
     TMP_CLONE="/workspace/.comfyui_clone_tmp"
     rm -rf "${TMP_CLONE}"
-    git clone --depth 1 "${COMFY_REPO_URL:-https://github.com/Comfy-Org/ComfyUI.git}" "${TMP_CLONE}"
+    git -c http.version=HTTP/1.1 clone --depth 1 "${COMFY_REPO_URL:-https://github.com/Comfy-Org/ComfyUI.git}" "${TMP_CLONE}"
     mkdir -p "${COMFY_HOME}"
     cp -an "${TMP_CLONE}/." "${COMFY_HOME}/"
     rm -rf "${TMP_CLONE}"
@@ -29,7 +31,7 @@ if [[ ! -d "${NODE_DIR}" ]]; then
         echo "[comfyui] Built-in node not found; sparse-cloning ComfyUI-vLLM-Omni from git..."
         TMP_VLLM="/workspace/.vllm_omni_node_tmp"
         rm -rf "${TMP_VLLM}"
-        git clone --depth 1 --filter=blob:none --sparse \
+        git -c http.version=HTTP/1.1 clone --depth 1 --filter=blob:none --sparse \
             "${COMFY_VLLM_OMNI_REPO_URL:-https://github.com/vllm-project/vllm-omni.git}" "${TMP_VLLM}"
         git -C "${TMP_VLLM}" sparse-checkout set apps/ComfyUI-vLLM-Omni
         cp -a "${TMP_VLLM}/apps/ComfyUI-vLLM-Omni" "${NODE_DIR}"
@@ -37,16 +39,32 @@ if [[ ! -d "${NODE_DIR}" ]]; then
     fi
 fi
 
-# 3. 安装 ComfyUI 依赖（已装时 pip 秒过；支持 .env 配置 PIP_INDEX_URL 加速）
-PIP_ARGS=(-r "${COMFY_HOME}/requirements.txt")
-if [[ -n "${PIP_INDEX_URL:-}" ]]; then
-    PIP_ARGS=(-i "${PIP_INDEX_URL}" "${PIP_ARGS[@]}")
+# 3. 持久化虚拟环境（/workspace/.comfyui-venv，继承镜像内 PyTorch 等大包）
+if [[ ! -x "${VENV_DIR}/bin/python3" ]]; then
+    echo "[comfyui] Creating persistent venv at ${VENV_DIR}..."
+    "${BASE_PYTHON}" -m venv --system-site-packages "${VENV_DIR}"
 fi
-"${PYTHON_BIN}" -m pip install "${PIP_ARGS[@]}"
+PYTHON_BIN="${VENV_DIR}/bin/python3"
 
-# 4. 前台启动 ComfyUI（默认 --cpu 零 NPU 显存占用，纯调 vLLM-Omni 后端）
+# 4. 仅在 requirements.txt 变化时安装依赖（平时重启或 down/up 零耗时跳过）
+CUR_HASH="$(sha256sum "${COMFY_HOME}/requirements.txt" | awk '{print $1}')"
+OLD_HASH="$(cat "${REQ_STAMP}" 2>/dev/null || true)"
+if [[ "${CUR_HASH}" != "${OLD_HASH}" ]]; then
+    echo "[comfyui] Installing ComfyUI requirements into ${VENV_DIR}..."
+    PIP_ARGS=(-r "${COMFY_HOME}/requirements.txt")
+    if [[ -n "${PIP_INDEX_URL:-}" ]]; then
+        PIP_ARGS=(-i "${PIP_INDEX_URL}" --extra-index-url https://pypi.org/simple "${PIP_ARGS[@]}")
+    fi
+    "${PYTHON_BIN}" -m pip install "${PIP_ARGS[@]}"
+    echo "${CUR_HASH}" > "${REQ_STAMP}"
+else
+    echo "[comfyui] Persistent venv dependencies up to date; skipping pip install."
+fi
+
+# 5. 前台启动 ComfyUI（默认 --cpu 零 NPU 显存占用，纯调 vLLM-Omni 后端）
 DEVICE_ARGS=()
 if [[ "${COMFY_DEVICE_MODE:-cpu}" == "cpu" ]]; then
+    export TORCH_DEVICE_BACKEND_AUTOLOAD=0
     DEVICE_ARGS+=(--cpu)
 fi
 

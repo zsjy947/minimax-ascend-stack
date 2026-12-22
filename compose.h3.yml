@@ -1,0 +1,57 @@
+# MiniMax-H3 视频全栈（前后端单文件一键启停）：
+#   1) vllm-omni-h3：4×910B2 全量 BF16 推理后端（端口 8190）
+#   2) comfyui：最新官方 ComfyUI + ComfyUI-vLLM-Omni 前端（默认 CPU 零 NPU 显存，端口 8189，venv 持久化在 .comfyui-venv/）
+# 独立 project name（minimax-h3），避免与同目录 compose.h3-image.yml 互相提示孤儿容器。
+# 用法：
+#   docker compose -f compose.h3.yml up -d
+#   docker compose -f compose.h3.yml logs -f
+#   docker compose -f compose.h3.yml restart comfyui     # 单独重启前端
+#   docker compose -f compose.h3.yml restart vllm-omni-h3 # 单独重启后端
+name: minimax-h3
+
+services:
+  vllm-omni-h3:
+    image: quay.io/ascend/vllm-omni:v0.32.0
+    container_name: vllm-omni-h3
+    runtime: ascend
+    user: root
+    network_mode: host
+    ipc: host
+    shm_size: "256g"
+    stdin_open: true
+    tty: true
+    command: ["bash", "/workspace/h3-vllm-service/run.sh"]
+    environment:
+      H3_ASCEND_RUNTIME: "true"
+      ASCEND_VISIBLE_DEVICES: ${H3_DAVINCIES:-4,5,6,7}
+      MODEL_ROOT: ${MODEL_ROOT:-/data1/models}
+      H3_VLLM_MODEL_SUBDIR: ${H3_VLLM_MODEL_SUBDIR:-MiniMax/MiniMax-H3}
+      H3_VLLM_PORT: ${H3_VLLM_PORT:-8190}
+      H3_VLLM_TASK_TYPE: ${H3_VLLM_TASK_TYPE:-ref2va}
+      H3_VLLM_ENABLE_DLO: ${H3_VLLM_ENABLE_DLO:-true}
+      MINDIE_SD_FA_TYPE: ${MINDIE_SD_FA_TYPE:-ascend_laser_attention}
+    volumes:
+      - /etc/hccn.conf:/etc/hccn.conf:ro
+      - ${MODEL_ROOT:-/data1/models}:/data1/models
+      - .:/workspace
+
+  comfyui:
+    image: quay.io/ascend/vllm-omni:v0.32.0
+    container_name: comfyui-vllm-omni
+    user: root
+    network_mode: host
+    ipc: host
+    stdin_open: true
+    tty: true
+    depends_on:
+      - vllm-omni-h3
+    command: ["bash", "/workspace/comfyui-service/run.sh"]
+    environment:
+      COMFYUI_PORT: ${COMFYUI_PORT:-8189}
+      COMFY_DEVICE_MODE: ${COMFY_DEVICE_MODE:-cpu}
+      COMFY_REPO_URL: ${COMFY_REPO_URL:-https://github.com/Comfy-Org/ComfyUI.git}
+      COMFY_VLLM_OMNI_REPO_URL: ${COMFY_VLLM_OMNI_REPO_URL:-https://github.com/vllm-project/vllm-omni.git}
+      PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+      PIP_CACHE_DIR: /workspace/.pip_cache
+    volumes:
+      - .:/workspace

@@ -30,6 +30,8 @@ x-h3-image-env: &h3-image-env
   H3IMAGE_PORT: ${H3IMAGE_PORT:-18089}
   H3IMAGE_MODEL_NAME: ${H3IMAGE_MODEL_NAME:-MiniMaxAI/MiniMax-H3-Image}
 
+name: minimax-h3-image
+
 services:
   h3-image-1npu:
     <<: *h3-image-base
