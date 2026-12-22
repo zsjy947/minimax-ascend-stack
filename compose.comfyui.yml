@@ -1,0 +1,27 @@
+# 最新官方 ComfyUI + ComfyUI-vLLM-Omni 前端（不锁 ComfyUI 版本、不打核心补丁）
+# 默认走轻量 CPU 模式（占 0 MB NPU 显存），通过 ComfyUI-vLLM-Omni 节点调用后端 vllm-omni-h3（默认 8190）。
+# 复用宿主机已有镜像 quay.io/ascend/vllm-omni:v0.32.0（内置 Python 3.12 + vllm-omni/apps/ComfyUI-vLLM-Omni），无需额外拉镜像。
+# 用法：
+#   docker compose -f compose.comfyui.yml up -d
+#   docker compose -f compose.comfyui.yml logs -f
+#   # 联启后端+前端：
+#   docker compose -f compose.h3-vllm.yml -f compose.comfyui.yml up -d
+services:
+  comfyui:
+    image: quay.io/ascend/vllm-omni:v0.32.0
+    container_name: comfyui-vllm-omni
+    user: root
+    network_mode: host
+    ipc: host
+    stdin_open: true
+    tty: true
+    command: ["bash", "/workspace/comfyui-service/run.sh"]
+    environment:
+      COMFYUI_PORT: ${COMFYUI_PORT:-8189}
+      COMFY_DEVICE_MODE: ${COMFY_DEVICE_MODE:-cpu}
+      COMFY_REPO_URL: ${COMFY_REPO_URL:-https://github.com/Comfy-Org/ComfyUI.git}
+      COMFY_VLLM_OMNI_REPO_URL: ${COMFY_VLLM_OMNI_REPO_URL:-https://github.com/vllm-project/vllm-omni.git}
+      PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+      PIP_CACHE_DIR: /workspace/.pip_cache
+    volumes:
+      - .:/workspace

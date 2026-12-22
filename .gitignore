@@ -1,15 +1,10 @@
 # ---- 密钥/环境 ----
 .env
 
-# ---- ComfyUI 运行时数据（不入库；目录缺失时 ComfyUI 自动重建）----
-ComfyUI/input/
-ComfyUI/output/
-ComfyUI/user/
-ComfyUI/temp/
-ComfyUI/models/
-ComfyUI/kernel_meta/
-ComfyUI/.pip_cache/
-ComfyUI/extra_model_paths.yaml.bak*
+# ---- ComfyUI 运行时整树（dev 分支不锁定/不 vendored ComfyUI，首次启动自动拉取最新版）----
+ComfyUI/
+.comfyui_clone_tmp/
+.vllm_omni_node_tmp/
 
 # ---- 运行产物 ----
 *.log
