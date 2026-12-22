@@ -1,4 +1,4 @@
-# minimax-ascend-stack（dev：vLLM-Omni + 最新官方 ComfyUI）
+# minimax-ascend-stack（vLLM-Omni + 最新官方 ComfyUI）
 
 MiniMax H3 系列模型在昇腾 Atlas 910B2 上的部署与运行栈，采用**前后端解耦、不锁 ComfyUI 版本、单 compose 一键启停**架构：
 
@@ -8,7 +8,7 @@ MiniMax H3 系列模型在昇腾 Atlas 910B2 上的部署与运行栈，采用**
 | ComfyUI 前端 (`comfyui`) | 可视化工作流编排（不锁版本、不打核心补丁） | 最新官方 ComfyUI + `ComfyUI-vLLM-Omni`（默认 CPU 零显存，`.comfyui-venv/` 持久化） | 8189 | `compose.h3.yml`（`minimax-h3`） |
 | H3 图像 (`h3-image`) | MiniMax-H3-Image（文生图 / 编辑） | vLLM-Omni 单/双卡 NPU | 18089 | `compose.h3-image.yml`（`minimax-h3-image`） |
 
-> 旧版锁死 ComfyUI `v0.32.0` + `Ascend-SACT` 补丁的部署栈已完整归档在 `comfyui-v0.32-npu` 分支（及 `main`）。
+> 旧版锁死 ComfyUI `v0.32.0` + `Ascend-SACT` 补丁的部署栈已完整归档在 `comfyui-v0.32-npu` 分支。
 
 ## 性能基线（4×910B2 实测，全量 BF16 20 步 Ref2VA）
 
