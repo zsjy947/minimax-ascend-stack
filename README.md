@@ -51,7 +51,7 @@ docker compose -f compose.h3.yml logs -f vllm-omni-h3
 docker compose -f compose.h3.yml restart comfyui
 docker compose -f compose.h3.yml restart vllm-omni-h3
 
-# 切换 H3 任务模式（ref2va ↔ fl2va）：改 .env 的 H3_VLLM_TASK_TYPE 后重建后端
+# 切换 H3 任务模式（默认留空=双开 FL2VA+Ref2VA；也可在 .env 填 ref2va 或 fl2va 锁定单 DiT）：
 docker compose -f compose.h3.yml up -d --force-recreate vllm-omni-h3
 
 # 升级 ComfyUI 到最新上游（随时可升级，requirements.txt 变化时自动增量更新 .comfyui-venv）

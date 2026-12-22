@@ -27,6 +27,9 @@ if [[ ! -d "${MODEL}" ]]; then
 fi
 
 EXTRA_ARGS=()
+if [[ -n "${H3_VLLM_TASK_TYPE:-}" && "${H3_VLLM_TASK_TYPE}" != "auto" && "${H3_VLLM_TASK_TYPE}" != "all" && "${H3_VLLM_TASK_TYPE}" != "both" ]]; then
+    EXTRA_ARGS+=(--task-type "${H3_VLLM_TASK_TYPE}")
+fi
 if [[ "${H3_VLLM_ENABLE_DLO:-true}" == "true" ]]; then
     EXTRA_ARGS+=(--enable-distributed-layerwise-offload)
 fi
@@ -36,7 +39,6 @@ exec vllm serve "${MODEL}" \
   --host 0.0.0.0 \
   --port "${H3_VLLM_PORT:-8190}" \
   --omni \
-  --task-type "${H3_VLLM_TASK_TYPE:-ref2va}" \
   --num-gpus "${NUM_GPUS}" \
   --usp "${NUM_GPUS}" \
   --ring 1 \

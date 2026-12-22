@@ -27,7 +27,7 @@ services:
       MODEL_ROOT: ${MODEL_ROOT:-/data1/models}
       H3_VLLM_MODEL_SUBDIR: ${H3_VLLM_MODEL_SUBDIR:-MiniMax/MiniMax-H3}
       H3_VLLM_PORT: ${H3_VLLM_PORT:-8190}
-      H3_VLLM_TASK_TYPE: ${H3_VLLM_TASK_TYPE:-ref2va}
+      H3_VLLM_TASK_TYPE: ${H3_VLLM_TASK_TYPE:-}
       H3_VLLM_ENABLE_DLO: ${H3_VLLM_ENABLE_DLO:-true}
       MINDIE_SD_FA_TYPE: ${MINDIE_SD_FA_TYPE:-ascend_laser_attention}
     volumes:
