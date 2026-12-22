@@ -13,6 +13,7 @@ services:
   vllm-omni-h3:
     image: quay.io/ascend/vllm-omni:v0.32.0
     container_name: vllm-omni-h3
+    init: true
     runtime: ascend
     user: root
     network_mode: host
@@ -38,6 +39,7 @@ services:
   comfyui:
     image: quay.io/ascend/vllm-omni:v0.32.0
     container_name: comfyui-vllm-omni
+    init: true
     user: root
     network_mode: host
     ipc: host

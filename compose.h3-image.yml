@@ -23,6 +23,7 @@ services:
   h3-image:
     image: quay.io/ascend/vllm-omni:minimax-h3-image
     container_name: h3-image
+    init: true
     runtime: ascend
     user: root
     network_mode: host
