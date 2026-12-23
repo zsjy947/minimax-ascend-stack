@@ -61,19 +61,33 @@ else
     echo "[comfyui] Persistent venv dependencies up to date; skipping pip install."
 fi
 
-# 5. 自动软链常用共享模型权重（存在则链，不覆盖已有文件）
+# 5. 通过 extra_model_paths.yaml 挂载独立的 ComfyUI 模型目录（零软链，与 vLLM-Omni 权重完全隔离）
 MODEL_ROOT="${MODEL_ROOT:-/data1/models}"
-for _dit in seedvr2_3b_fp16.safetensors seedvr2_7b_fp16.safetensors seedvr2_7b_sharp_fp16.safetensors; do
-    if [[ -f "${MODEL_ROOT}/SeedVR2-3B/${_dit}" ]]; then
-        mkdir -p "${COMFY_HOME}/models/diffusion_models"
-        ln -sfn "${MODEL_ROOT}/SeedVR2-3B/${_dit}" \
-            "${COMFY_HOME}/models/diffusion_models/${_dit}"
-    fi
-done
-if [[ -f "${MODEL_ROOT}/SeedVR2-3B/ema_vae_fp16.safetensors" ]]; then
-    mkdir -p "${COMFY_HOME}/models/vae"
-    ln -sfn "${MODEL_ROOT}/SeedVR2-3B/ema_vae_fp16.safetensors" \
-        "${COMFY_HOME}/models/vae/ema_vae_fp16.safetensors"
+COMFY_MODEL_DIR="${COMFY_MODEL_DIR:-${MODEL_ROOT}/ComfyUI/models}"
+EXTRA_PATHS_FILE="/tmp/comfyui_extra_model_paths.yaml"
+EXTRA_PATHS_ARGS=()
+if [[ -d "${COMFY_MODEL_DIR}" ]]; then
+    cat > "${EXTRA_PATHS_FILE}" <<EOF
+comfyui_external:
+    base_path: ${COMFY_MODEL_DIR}
+    is_default: true
+    checkpoints: checkpoints
+    clip: clip
+    clip_vision: clip_vision
+    configs: configs
+    controlnet: controlnet
+    diffusion_models: |
+        diffusion_models
+        unet
+    embeddings: embeddings
+    latent_upscale_models: latent_upscale_models
+    loras: loras
+    style_models: style_models
+    text_encoders: text_encoders
+    upscale_models: upscale_models
+    vae: vae
+EOF
+    EXTRA_PATHS_ARGS+=(--extra-model-paths-config "${EXTRA_PATHS_FILE}")
 fi
 
 # 6. 前台启动 ComfyUI（cpu=零 NPU 显存纯调 vLLM-Omni；npu=单卡 910B 原生推理+整活）
@@ -94,4 +108,5 @@ exec "${PYTHON_BIN}" "${ENTRY_SCRIPT}" \
   --listen 0.0.0.0 \
   --port "${COMFYUI_PORT:-8189}" \
   --disable-auto-launch \
+  "${EXTRA_PATHS_ARGS[@]}" \
   "${DEVICE_ARGS[@]}"
