@@ -61,11 +61,28 @@ else
     echo "[comfyui] Persistent venv dependencies up to date; skipping pip install."
 fi
 
-# 5. 前台启动 ComfyUI（默认 --cpu 零 NPU 显存占用，纯调 vLLM-Omni 后端）
+# 5. 自动软链常用共享模型权重（存在则链，不覆盖已有文件）
+MODEL_ROOT="${MODEL_ROOT:-/data1/models}"
+if [[ -f "${MODEL_ROOT}/SeedVR2-3B/seedvr2_ema_3b_fp16.safetensors" ]]; then
+    mkdir -p "${COMFY_HOME}/models/diffusion_models"
+    ln -sfn "${MODEL_ROOT}/SeedVR2-3B/seedvr2_ema_3b_fp16.safetensors" \
+        "${COMFY_HOME}/models/diffusion_models/seedvr2_ema_3b_fp16.safetensors"
+fi
+if [[ -f "${MODEL_ROOT}/SeedVR2-3B/ema_vae_fp16.safetensors" ]]; then
+    mkdir -p "${COMFY_HOME}/models/vae"
+    ln -sfn "${MODEL_ROOT}/SeedVR2-3B/ema_vae_fp16.safetensors" \
+        "${COMFY_HOME}/models/vae/ema_vae_fp16.safetensors"
+fi
+
+# 6. 前台启动 ComfyUI（cpu=零 NPU 显存纯调 vLLM-Omni；npu=单卡 910B 原生推理+整活）
 DEVICE_ARGS=()
 if [[ "${COMFY_DEVICE_MODE:-cpu}" == "cpu" ]]; then
     export TORCH_DEVICE_BACKEND_AUTOLOAD=0
     DEVICE_ARGS+=(--cpu)
+else
+    export ASCEND_RT_VISIBLE_DEVICES="${COMFY_ASCEND_RT_VISIBLE_DEVICES:-0}"
+    export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+    export CANN_KNOWLEDGE_BANK_PROCESS_NUM=0
 fi
 
 cd "${COMFY_HOME}"
