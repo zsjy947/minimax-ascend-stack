@@ -15,16 +15,24 @@ def _patch_torch_npu_module_to() -> None:
     import torch
     import torch_npu  # noqa: F401 - triggers torch_npu nn.Module monkey-patches
 
-    npu_cast_weight = getattr(torch.nn.Module, "cast_weight", None)
     npu_to = torch.nn.Module.to
-    if npu_cast_weight is None:
+    if not hasattr(torch.nn.Module, "cast_weight"):
         return
 
+    # On Ascend 910B (allow_internal_format=False), torch_npu's recursive
+    # nn.Module.cast_weight(device) is a legacy no-op, yet its recursive
+    # sub_module.cast_weight(device) call collides with ComfyUI's
+    # comfy.ops.CastWeightBiasOp.cast_weight(input_tensor).
+    def _noop_cast_weight(self, device):
+        return None
+
+    torch.nn.Module.cast_weight = _noop_cast_weight
+
     def _safe_to(self, *args, **kwargs):
-        if type(self).cast_weight is not npu_cast_weight:
+        if type(self).cast_weight is not _noop_cast_weight:
             had_inst = "cast_weight" in self.__dict__
             prev = self.__dict__.get("cast_weight")
-            self.__dict__["cast_weight"] = npu_cast_weight.__get__(self, type(self))
+            self.__dict__["cast_weight"] = _noop_cast_weight.__get__(self, type(self))
             try:
                 return npu_to(self, *args, **kwargs)
             finally:
