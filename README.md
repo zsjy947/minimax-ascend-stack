@@ -5,7 +5,7 @@ MiniMax H3 系列模型在昇腾 Atlas 910B2 上的部署与运行栈，采用**
 | 服务 | 模型 / 角色 | 框架 | 端口 | compose（独立 project） |
 |---|---|---|---|---|
 | H3 视频后端 (`vllm-omni-h3`) | MiniMax-H3（全量 BF16，视频 + 原生立体声） | vLLM-Omni 4 卡 NPU（USP=4 + DLO + Laser Attention） | 8190 | `compose.h3.yml`（`minimax-h3`） |
-| ComfyUI 前端 (`comfyui`) | 可视化工作流编排（不锁版本、不打核心补丁） | 最新官方 ComfyUI + `ComfyUI-vLLM-Omni`（默认 CPU 零显存，`.comfyui-venv/` 持久化） | 8189 | `compose.h3.yml`（`minimax-h3`） |
+| ComfyUI 前端 (`comfyui`) | 可视化工作流编排（不锁版本、不打核心补丁） | 最新官方 ComfyUI + `ComfyUI-vLLM-Omni`（默认 CPU 零显存；可切 `COMFY_DEVICE_MODE=npu` 单卡原生跑 SeedVR2/LoRA，`.comfyui-venv/` 持久化） | 8189 | `compose.h3.yml`（`minimax-h3`） |
 | H3 图像 (`h3-image`) | MiniMax-H3-Image（文生图 / 编辑） | vLLM-Omni 单/双卡 NPU | 18089 | `compose.h3-image.yml`（`minimax-h3-image`） |
 
 > 旧版锁死 ComfyUI `v0.32.0` + `Ascend-SACT` 补丁的部署栈已完整归档在 `comfyui-v0.32-npu` 分支。
@@ -63,7 +63,8 @@ git -C ComfyUI pull && docker compose -f compose.h3.yml restart comfyui
 ```
 ├── compose.h3.yml                 # H3 视频全栈（vllm-omni-h3 + comfyui 单文件一键启停）
 ├── h3-vllm-service/run.sh         # H3 vLLM-Omni 前台启动脚本
-├── comfyui-service/run.sh         # 最新官方 ComfyUI + ComfyUI-vLLM-Omni + .comfyui-venv 入口
+├── comfyui-service/run.sh         # 最新官方 ComfyUI + ComfyUI-vLLM-Omni + .comfyui-venv + extra_model_paths 入口
+├── comfyui-service/launch_npu.py  # 单卡 NPU 模式外置兼容启动器（规避 torch_npu cast_weight 冲突，零核心补丁）
 ├── compose.h3-image.yml           # H3 图像服务（runtime 默认）
 ├── compose.h3-image-profiles.yml  # H3 图像 profiles 变体（多机分发）
 ├── image-service/run.sh           # H3-Image 前台启动脚本

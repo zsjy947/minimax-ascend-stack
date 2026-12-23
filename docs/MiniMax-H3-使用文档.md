@@ -1,6 +1,6 @@
 # MiniMax-H3 视频生成 使用指南
 
-> 架构：**vLLM-Omni 4×910B2 全量 BF16 双 DiT 后端（端口 `8190`）+ 最新官方 ComfyUI + `ComfyUI-vLLM-Omni` 前端（端口 `8189`，纯 CPU 零显存）**。
+> 架构：**vLLM-Omni 4×910B2 全量 BF16 双 DiT 后端（端口 `8190`）+ 最新官方 ComfyUI + `ComfyUI-vLLM-Omni` 前端（端口 `8189`，支持纯 CPU 零显存或单卡 910B2 原生 NPU 模式）**。
 > 旧版锁死 ComfyUI v0.32.0 方案已归档至 `comfyui-v0.32-npu` 分支。
 
 ---
@@ -54,6 +54,15 @@ curl -s -X POST http://${HOST_IP}:8189/prompt -H "Content-Type: application/json
 curl -s http://${HOST_IP}:8189/history/<prompt_id>
 # 浏览器打开：http://${HOST_IP}:8189/view?filename=<前缀>_00001_.mp4&subfolder=video&type=output
 ```
+
+### 1.4 ComfyUI 单卡 NPU 模式与原生 SeedVR2 视频超分
+
+在 `.env` 中设置 `COMFY_DEVICE_MODE=npu` 与 `COMFY_DAVINCIES=3`（与 H3 物理卡错开，启用时需先停同卡的 `h3-image`），ComfyUI 即可零补丁原生识别单张 64GB 910B2 NPU：
+
+- **外置兼容启动器**：`comfyui-service/launch_npu.py` 自动规避 `torch_npu` 的 `nn.Module.to()` / `cast_weight()` 与 ComfyUI `comfy.ops.cast_weight()` 同名冲突，不修改 ComfyUI 核心源码；
+- **独立模型目录（零软链）**：启动时自动生成 `--extra-model-paths-config`，直接挂载 `${MODEL_ROOT}/ComfyUI/models/`（下含 `diffusion_models/`、`vae/`、`loras/`、`upscale_models/` 等标准子目录），与 vLLM-Omni 权重目录完全隔离；
+- **原生 SeedVR2 3B FP16 视频超分链路**（权重：`Comfy-Org/SeedVR2` 的 `diffusion_models/seedvr2_3b_fp16.safetensors` + `vae/ema_vae_fp16.safetensors`）：
+  - `LoadVideo` → `GetVideoComponents` → `ImageScale`（目标分辨率如 `1152×2016` / `2016×1152`）→ `SeedVR2Preprocess` → `VAEEncodeTiled`（`tile_size=1024, overlap=64, temporal_size=32, temporal_overlap=8`）→ `SeedVR2TemporalChunk`（`manual`, `frames_per_chunk=13`, `temporal_overlap=1`）→ `SeedVR2Conditioning` → `KSampler`（`steps=1, cfg=1.0, euler, simple, denoise=1.0`）→ `SeedVR2TemporalMerge` → `VAEDecodeTiled` → `SeedVR2PostProcessing`（`color_correction_method=lab`）→ `CreateVideo`（接回原音轨与 fps）→ `SaveVideo`。
 
 ---
 
