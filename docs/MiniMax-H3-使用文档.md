@@ -55,14 +55,21 @@ curl -s http://${HOST_IP}:8189/history/<prompt_id>
 # 浏览器打开：http://${HOST_IP}:8189/view?filename=<前缀>_00001_.mp4&subfolder=video&type=output
 ```
 
-### 1.4 ComfyUI 单卡 NPU 模式与原生 SeedVR2 视频超分
+### 1.4 ComfyUI 单卡 NPU 模式与视频 2K 超分（RelayVSR 2× / 2x_APISR）
 
-在 `.env` 中设置 `COMFY_DEVICE_MODE=npu` 与 `COMFY_DAVINCIES=3`（与 H3 物理卡错开，启用时需先停同卡的 `h3-image`），ComfyUI 即可零补丁原生识别单张 64GB 910B2 NPU：
+在 `.env` 中设置 `COMFY_DEVICE_MODE=npu` 与 `COMFY_DAVINCIES=3`（与 H3 物理卡错开，启用时需先停同卡的 `h3-image`），ComfyUI 即可零补丁原生识别单张 64GB 910B2 NPU，并按需自动加载/卸载超分及其他社区模型：
 
 - **外置兼容启动器**：`comfyui-service/launch_npu.py` 自动规避 `torch_npu` 的 `nn.Module.to()` / `cast_weight()` 与 ComfyUI `comfy.ops.cast_weight()` 同名冲突，不修改 ComfyUI 核心源码；
 - **独立模型目录（零软链）**：启动时自动生成 `--extra-model-paths-config`，直接挂载 `${MODEL_ROOT}/ComfyUI/models/`（下含 `diffusion_models/`、`vae/`、`loras/`、`upscale_models/` 等标准子目录），与 vLLM-Omni 权重目录完全隔离；
-- **原生 SeedVR2 3B FP16 视频超分链路**（权重：`Comfy-Org/SeedVR2` 的 `diffusion_models/seedvr2_3b_fp16.safetensors` + `vae/ema_vae_fp16.safetensors`）：
-  - `LoadVideo` → `GetVideoComponents` → `ImageScale`（目标分辨率如 `1152×2016` / `2016×1152`）→ `SeedVR2Preprocess` → `VAEEncodeTiled`（`tile_size=1024, overlap=64, temporal_size=32, temporal_overlap=8`）→ `SeedVR2TemporalChunk`（`manual`, `frames_per_chunk=13`, `temporal_overlap=1`）→ `SeedVR2Conditioning` → `KSampler`（`steps=1, cfg=1.0, euler, simple, denoise=1.0`）→ `SeedVR2TemporalMerge` → `VAEDecodeTiled` → `SeedVR2PostProcessing`（`color_correction_method=lab`）→ `CreateVideo`（接回原音轨与 fps）→ `SaveVideo`。
+- **双画风 2K 超分推荐路线**（均可直接串联在 `VLLMOmniGenerateVideo` 之后实现「生成→2K超分→原音轨封装」一图直出）：
+  - **现实 / 3D 写实视频 → `RelayVSR 2×`**（15s 真 2K `2688×1536` 仅约 **5.1 分钟**，自然电影质感、零色雾）：
+    - 权重：`diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors` + `vae/relayvsr_flash_vae_x2_fp32.safetensors`（来源 `Comfy-Org/RelayVSR`）
+    - 节点链路：`GetVideoComponents` → `RelayVSRConditioning` → `KSampler`（`steps=1, cfg=1.0, euler, simple, denoise=1.0`）→ `VSRDecode`（`detail=1.0`）→ `CreateVideo`（接回原音轨与 fps）→ `SaveVideo`。
+  - **2D 二次元 / Q 版视频 → `2x_APISR`**（15s 真 2K `1536×2688` 仅约 **4.2 分钟**，矢量级锐利线条、平涂零晃动）：
+    - 权重：`upscale_models/2x_APISR_RRDB_GAN_generator.pth`（来源 `Kiteretsu77/APISR`）
+    - 节点链路：`GetVideoComponents` → `UpscaleModelLoader` + `ImageUpscaleWithModel` → `CreateVideo`（接回原音轨与 fps）→ `SaveVideo`。
+  - **备选（极端柔雾强去雾/重度细节重建）→ `SeedVR2 3B (none)`**（15s `2016×1152` 约 **13.2 分钟**）：
+    - 权重：`diffusion_models/seedvr2_3b_fp16.safetensors` + `vae/ema_vae_fp16.safetensors`（来源 `Comfy-Org/SeedVR2`）；`SeedVR2PostProcessing` 建议选 `none`（避免 `wavelet`/`lab` 把原片柔雾底色迁回）。
 
 ---
 
