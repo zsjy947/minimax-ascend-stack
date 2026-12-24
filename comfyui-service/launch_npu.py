@@ -101,6 +101,11 @@ def _patch_cuda_shims_to_npu() -> None:
     orig_tensor_to = torch.Tensor.to
     def _safe_tensor_to(self, *args, **kwargs):
         args, kwargs = _rewrite_cuda_args(args, kwargs)
+        # On Ascend torch_npu, non_blocking=True on large unpinned host tensors
+        # can trigger CachingHostAllocator error 507057 (e.g. HunyuanVideo-Foley).
+        if kwargs.get("non_blocking"):
+            kwargs = dict(kwargs)
+            kwargs["non_blocking"] = False
         return orig_tensor_to(self, *args, **kwargs)
     torch.Tensor.to = _safe_tensor_to
 
