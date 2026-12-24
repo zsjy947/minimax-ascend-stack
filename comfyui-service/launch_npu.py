@@ -45,8 +45,58 @@ def _patch_torch_npu_module_to() -> None:
     torch.nn.Module.to = _safe_to
 
 
+def _patch_cuda_shims_to_npu() -> None:
+    """Redirect hardcoded .cuda() / autocast('cuda') in community custom nodes to NPU.
+
+    Intentionally keeps ``torch.cuda.is_available() == False`` so ComfyUI core
+    continues to detect and manage Ascend NPU natively.
+    """
+    import torch
+
+    if torch.cuda.is_available():
+        return
+
+    def _to_npu_device(device):
+        if device is None:
+            return torch.device("npu")
+        if isinstance(device, int):
+            return torch.device(f"npu:{device}")
+        if isinstance(device, torch.device):
+            if device.type == "cuda":
+                return torch.device("npu" if device.index is None else f"npu:{device.index}")
+            return device
+        if isinstance(device, str) and device.startswith("cuda"):
+            return torch.device(device.replace("cuda", "npu", 1))
+        return device
+
+    def _tensor_cuda(self, device=None, non_blocking=False, memory_format=torch.preserve_format):
+        return self.to(_to_npu_device(device), non_blocking=non_blocking, memory_format=memory_format)
+
+    def _module_cuda(self, device=None):
+        return self.to(_to_npu_device(device))
+
+    torch.Tensor.cuda = _tensor_cuda
+    torch.nn.Module.cuda = _module_cuda
+
+    orig_autocast_init = torch.amp.autocast.__init__
+
+    def _safe_autocast_init(self, device_type, *args, **kwargs):
+        if device_type == "cuda":
+            device_type = "npu"
+        return orig_autocast_init(self, device_type, *args, **kwargs)
+
+    torch.amp.autocast.__init__ = _safe_autocast_init
+
+    # PyTorch's fused C++ MHA fast-path (_transformer_encoder_layer_fwd) has no
+    # Ascend NPU kernel and falls back to CPU FP32, crashing on BF16/FP16 NPU
+    # models such as Synchformer. Disable it so standard NPU ops run natively.
+    if hasattr(torch.backends, "mha") and hasattr(torch.backends.mha, "set_fastpath_enabled"):
+        torch.backends.mha.set_fastpath_enabled(False)
+
+
 def main() -> None:
     _patch_torch_npu_module_to()
+    _patch_cuda_shims_to_npu()
     comfy_main = os.path.abspath("main.py")
     sys.argv = [comfy_main, *sys.argv[1:]]
     sys.path.insert(0, os.path.dirname(comfy_main))

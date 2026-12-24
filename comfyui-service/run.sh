@@ -71,7 +71,10 @@ if [[ -d "${COMFY_MODEL_DIR}" ]]; then
 comfyui_external:
     base_path: ${COMFY_MODEL_DIR}
     is_default: true
+    audio: audio
+    audio_encoders: audio_encoders
     checkpoints: checkpoints
+    clap: clap
     clip: clip
     clip_vision: clip_vision
     configs: configs
@@ -80,10 +83,12 @@ comfyui_external:
         diffusion_models
         unet
     embeddings: embeddings
+    foley: foley
     latent_upscale_models: latent_upscale_models
     loras: loras
     style_models: style_models
     text_encoders: text_encoders
+    tts: tts
     upscale_models: upscale_models
     vae: vae
 EOF

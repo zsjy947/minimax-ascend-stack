@@ -14,6 +14,7 @@ services:
     image: quay.io/ascend/vllm-omni:v0.32.0
     container_name: vllm-omni-h3
     init: true
+    stop_grace_period: 45s
     runtime: ascend
     user: root
     network_mode: host
@@ -40,6 +41,7 @@ services:
     image: quay.io/ascend/vllm-omni:v0.32.0
     container_name: comfyui-vllm-omni
     init: true
+    stop_grace_period: 45s
     runtime: ascend
     user: root
     network_mode: host
@@ -59,6 +61,8 @@ services:
       COMFY_VLLM_OMNI_REPO_URL: ${COMFY_VLLM_OMNI_REPO_URL:-https://github.com/vllm-project/vllm-omni.git}
       PIP_INDEX_URL: ${PIP_INDEX_URL:-}
       PIP_CACHE_DIR: /workspace/.pip_cache
+      HF_HOME: ${MODEL_ROOT:-/data1/models}/ComfyUI/hf_cache
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
     volumes:
       - /etc/hccn.conf:/etc/hccn.conf:ro
       - ${MODEL_ROOT:-/data1/models}:/data1/models
