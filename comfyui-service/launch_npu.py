@@ -124,7 +124,25 @@ def _patch_cuda_shims_to_npu() -> None:
             return _wrapped
         setattr(torch, fn_name, _make_wrapper(orig_fn))
 
-    # Safe CUDA utility shims (keeps torch.cuda.is_available() == False)
+    # Safe CUDA utility shims: keep torch.cuda.is_available() == False for
+    # ComfyUI core (so model_management detects Ascend NPU natively), while
+    # returning True for custom_nodes/ plugins that only check cuda vs cpu.
+    orig_is_available = torch.cuda.is_available
+
+    def _custom_nodes_cuda_is_available() -> bool:
+        try:
+            frame = sys._getframe(1)
+            for _ in range(4):
+                if frame is None:
+                    break
+                if "/custom_nodes/" in frame.f_code.co_filename:
+                    return True
+                frame = frame.f_back
+        except ValueError:
+            pass
+        return orig_is_available()
+
+    torch.cuda.is_available = _custom_nodes_cuda_is_available
     torch.cuda.empty_cache = torch.npu.empty_cache
     torch.cuda.synchronize = torch.npu.synchronize
     torch.cuda.current_device = torch.npu.current_device
@@ -132,6 +150,8 @@ def _patch_cuda_shims_to_npu() -> None:
     if hasattr(torch.npu, "mem_get_info"):
         torch.cuda.mem_get_info = torch.npu.mem_get_info
     torch.cuda.is_bf16_supported = lambda *a, **kw: True
+    torch.cuda.get_device_capability = lambda *a, **kw: (8, 0)
+    torch.cuda.get_device_name = lambda *a, **kw: "Ascend 910B2"
 
     orig_autocast_init = torch.amp.autocast.__init__
 
