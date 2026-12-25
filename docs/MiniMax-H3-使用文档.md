@@ -7,7 +7,7 @@
 
 ## 0. 一句话总览
 
-- **可视化画布（推荐）**：浏览器打开 `http://${HOST_IP}:8189`，用 `vLLM-Omni` 节点直连后端 `http://127.0.0.1:8190/v1`，**同实例同时支持 T2VA / FL2VA / Ref2VA**，无需重启切换。
+- **可视化画布（推荐）**：浏览器打开 `http://${HOST_IP}:8189`，用 `vLLM-Omni` 节点直连后端 `http://127.0.0.1:8190/v1`，**同实例同时支持 T2VA / FL2VA / Ref2VA**，无需重启切换；完整 ComfyUI 节点搭建（含单卡原生生图、25s 续写、2K 超分与三轨口型配音）见独立手册 [ComfyUI-工作流操作说明.md](ComfyUI-工作流操作说明.md)。
 - **直连 REST API（批量/脚本）**：直接向 `http://${HOST_IP}:8190/v1/videos` 发 `multipart/form-data` 请求，轮询状态后下载带 32kHz 原生立体声的 MP4。
 - **单文件一键启停**（宿主机 `${HOME}/minimax-ascend-stack`）：`docker compose -f compose.h3.yml up -d`。
 
@@ -55,21 +55,16 @@ curl -s http://${HOST_IP}:8189/history/<prompt_id>
 # 浏览器打开：http://${HOST_IP}:8189/view?filename=<前缀>_00001_.mp4&subfolder=video&type=output
 ```
 
-### 1.4 ComfyUI 单卡 NPU 模式与视频 2K 超分（RelayVSR 2× / 2x_APISR）
+### 1.4 ComfyUI 单卡 NPU 模式与扩展生态（生图 / 2K 超分 / 三轨音频）
 
-在 `.env` 中设置 `COMFY_DEVICE_MODE=npu` 与 `COMFY_DAVINCIES=3`（与 H3 物理卡错开，启用时需先停同卡的 `h3-image`），ComfyUI 即可零补丁原生识别单张 64GB 910B2 NPU，并按需自动加载/卸载超分及其他社区模型：
+在 `.env` 中设置 `COMFY_DEVICE_MODE=npu` 与 `COMFY_DAVINCIES=3`（与 H3 物理卡错开，启用时需先停同卡的 `h3-image`），ComfyUI 即可零补丁原生识别单张 64GB 910B2 NPU，并按需自动加载/卸载各类社区模型：
 
-- **外置兼容启动器**：`comfyui-service/launch_npu.py` 自动规避 `torch_npu` 的 `nn.Module.to()` / `cast_weight()` 与 ComfyUI `comfy.ops.cast_weight()` 同名冲突，不修改 ComfyUI 核心源码；
-- **独立模型目录（零软链）**：启动时自动生成 `--extra-model-paths-config`，直接挂载 `${MODEL_ROOT}/ComfyUI/models/`（下含 `diffusion_models/`、`vae/`、`loras/`、`upscale_models/` 等标准子目录），与 vLLM-Omni 权重目录完全隔离；
-- **双画风 2K 超分推荐路线**（均可直接串联在 `VLLMOmniGenerateVideo` 之后实现「生成→2K超分→原音轨封装」一图直出）：
-  - **现实 / 3D 写实视频 → `RelayVSR 2×`**（15s 真 2K `2688×1536` 仅约 **5.1 分钟**，自然电影质感、零色雾）：
-    - 权重：`diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors` + `vae/relayvsr_flash_vae_x2_fp32.safetensors`（来源 `Comfy-Org/RelayVSR`）
-    - 节点链路：`GetVideoComponents` → `RelayVSRConditioning` → `KSampler`（`steps=1, cfg=1.0, euler, simple, denoise=1.0`）→ `VSRDecode`（`detail=1.0`）→ `CreateVideo`（接回原音轨与 fps）→ `SaveVideo`。
-  - **2D 二次元 / Q 版视频 → `2x_APISR`**（15s 真 2K `1536×2688` 仅约 **4.2 分钟**，矢量级锐利线条、平涂零晃动）：
-    - 权重：`upscale_models/2x_APISR_RRDB_GAN_generator.pth`（来源 `Kiteretsu77/APISR`）
-    - 节点链路：`GetVideoComponents` → `UpscaleModelLoader` + `ImageUpscaleWithModel` → `CreateVideo`（接回原音轨与 fps）→ `SaveVideo`。
-  - **备选（极端柔雾强去雾/重度细节重建）→ `SeedVR2 3B (none)`**（15s `2016×1152` 约 **13.2 分钟**）：
-    - 权重：`diffusion_models/seedvr2_3b_fp16.safetensors` + `vae/ema_vae_fp16.safetensors`（来源 `Comfy-Org/SeedVR2`）；`SeedVR2PostProcessing` 建议选 `none`（避免 `wavelet`/`lab` 把原片柔雾底色迁回）。
+- **外置兼容启动器**：`comfyui-service/launch_npu.py` 自动兼容 `torch_npu` 与 ComfyUI 核心及自定义节点（含 `cast_weight` 隔离、MHA fastpath 关闭、`.cuda()` / `device="cuda"` 自动转 NPU、强制 `non_blocking=False` 避免 `507057` 报错），不修改 ComfyUI 核心源码；
+- **独立模型目录（零软链）**：启动时自动生成 `--extra-model-paths-config`，直接挂载 `${MODEL_ROOT}/ComfyUI/models/`（含 `diffusion_models/`、`text_encoders/`、`vae/`、`checkpoints/`、`loras/`、`upscale_models/`、`foley/`、`TTS/`、`voices/`），与 vLLM-Omni 权重目录完全隔离；HF 离线缓存持久化在 `${MODEL_ROOT}/ComfyUI/hf_cache/`（`HF_HUB_OFFLINE=1`）；
+- **核心能力速览**（完整节点连线与参数见 [ComfyUI-工作流操作说明.md](ComfyUI-工作流操作说明.md)）：
+  - **原生生图 & 编辑**：`MiniMax-H3-Image`（`int8_convrot`，8MP 暖机 **16.5s**）+ `Qwen-Image-2.1`（全 BF16 + 8 步 Turbo LoRA，支持 RGBA 透明层，`1280×1920` 暖机 **37.1s**）；
+  - **双画风 2K 超分**：写实/真人用 **`RelayVSR 2×`**（15s 真 2K 约 5.1 分钟），2D 二次元用 **`2x_APISR`**（15s 真 2K 约 4.2 分钟），极端重绘备选 `SeedVR2 3B (none)`；
+  - **48kHz 三轨专业音频 + 口型同步**：`IndexTTS-2`（`TTS-Audio-Suite` SRT 干声驱动 Ref2VA 嘴型）+ `HunyuanVideo-Foley`（看图配环境音/拟音）+ `ACE-Step 1.5 Turbo`（8 步 48kHz BGM），原生 `AudioMerge` 三轨混音直出。
 
 ---
 
@@ -123,16 +118,33 @@ curl -L "http://${HOST_IP}:8190/v1/videos/<VIDEO_ID>/content" -o output.mp4
 
 ---
 
-## 3. 性能基线（4×910B2 实测，全量 BF16，双 DiT 联合模式）
+## 3. 性能基线与推理加速（4×910B2 实测）
 
-| 规格 | 步数 | 端到端耗时 | 单卡峰值 HBM | 说明 |
+### 3.1 实测性能对照
+
+| 规格 | 后端配置 | 端到端耗时 | 单卡峰值 HBM | 说明 |
 |---|---|---|---|---|
-| 5s 768P（1344×768，124 帧） | 4 步（热态冒烟） | ~30s | ~20.4 GB / 64 GB | T2VA 实测 |
-| 5s 768P（1344×768，124 帧） | 20 步 | ~198s（~3 分 18 秒） | ~20.3 GB / 64 GB | Ref2VA 实测 |
-| 15s 768P（1344×768，362 帧） | 20 步 | ~547s（~9 分 07 秒） | ~21.2 GB / 64 GB | Ref2VA 15s 实测，全程稳定 |
+| 5s 768P（1344×768，124 帧） | 无损 BF16（4 步热态冒烟） | ~30s | ~20.4 GB / 64 GB | T2VA 实测 |
+| 5s 768P（1344×768，124 帧） | 无损 BF16（20 步） | ~198s（~3 分 18 秒） | ~20.3 GB / 64 GB | Ref2VA 实测 |
+| 15s 768P（1344×768，362 帧） | 无损 BF16（20 步） | ~547s（~9 分 07 秒） | ~21.2 GB / 64 GB | Ref2VA 15s 实测，全程稳定 |
+| 25s 两段拼接（15s+13s，20 步） | 无损 BF16 + FLASH_ATTN | **18 分 18 秒**（~1098s） | ~21.2 GB / 64 GB | Ref2VA 音频口型同步基线 |
+| **25s 两段拼接（15s+13s，20 步）** | **`INT8 + RainFusion + Cache-DiT`** | **8 分 06 秒**（486.5s） | ~20 GB / 64 GB | **提速 2.26×，同帧画质肉眼几乎无损（推荐日常主力）** |
+| 25s 完整 2K + 三轨口型全链路 | 无损 BF16 / 加速全开 | 28.5–31 分钟 / **~18–19 分钟** | 4 卡 H3 + 单卡 ComfyUI | 含 IndexTTS-2 + H3 + Foley + ACE-Step + RelayVSR 2K |
 
-- 空闲时单卡仅占 ~3.3 GB HBM（DLO 分层卸载将 135GB+ 权重常驻宿主机内存，推理时按层流式进显存），属正常现象。
-- 768P（~1MP，如 1344×768 / 768×1344）为开源权重原生最佳分辨率上限。
+### 3.2 `.env` 推理加速开关（默认全 `false` 保持无损 BF16）
+
+在宿主机 `.env` 中开启以下开关并重建 `vllm-omni-h3`（`docker compose -f compose.h3.yml up -d --force-recreate vllm-omni-h3`），实测提速 **2.26×** 且画质几乎无损：
+
+```env
+H3_VLLM_QUANT_INT8=true              # 在线 INT8 量化（与 DLO 兼容）
+H3_VLLM_RAINFUSION=true              # RainFusion 块稀疏注意力（替代 FLASH_ATTN，T2VA/Ref2VA 已验证）
+H3_VLLM_RAINFUSION_SPARSITY=0.8      # 稀疏度（默认 0.8）
+H3_VLLM_RAINFUSION_START_STEP=5      # 前 N 步走稠密护结构（20 步推荐 5；50 步推荐 12）
+H3_VLLM_CACHE_DIT=true               # Cache-DiT + TaylorSeer 步间缓存加速
+H3_VLLM_PROFILER=true                # 可选：打印 DiT/Ref/VAE 分阶段耗时统计
+```
+
+> 注：重启后端后首条请求包含 NPU 区域编译（约 1–2 分钟），之后进入稳态；空闲时单卡仅占 ~3.3 GB HBM（DLO 分层卸载将权重常驻宿主机内存，推理时流式进显存），属正常现象；768P（如 1344×768 / 768×1344）为开源权重原生最佳分辨率上限。
 
 ---
 
