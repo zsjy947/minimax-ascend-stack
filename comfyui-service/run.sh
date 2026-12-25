@@ -88,9 +88,10 @@ comfyui_external:
     loras: loras
     style_models: style_models
     text_encoders: text_encoders
-    tts: tts
+    TTS: TTS
     upscale_models: upscale_models
     vae: vae
+    voices: voices
 EOF
     EXTRA_PATHS_ARGS+=(--extra-model-paths-config "${EXTRA_PATHS_FILE}")
 fi

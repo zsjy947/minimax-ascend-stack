@@ -69,6 +69,26 @@ def _patch_cuda_shims_to_npu() -> None:
             return torch.device(device.replace("cuda", "npu", 1))
         return device
 
+    def _rewrite_cuda_args(args, kwargs):
+        new_args = tuple(
+            _to_npu_device(a)
+            if (isinstance(a, str) and a.startswith("cuda"))
+            or (isinstance(a, torch.device) and a.type == "cuda")
+            else a
+            for a in args
+        )
+        new_kwargs = kwargs
+        for key in ("device", "map_location"):
+            if key in kwargs:
+                v = kwargs[key]
+                if (isinstance(v, str) and v.startswith("cuda")) or (
+                    isinstance(v, torch.device) and v.type == "cuda"
+                ):
+                    if new_kwargs is kwargs:
+                        new_kwargs = dict(kwargs)
+                    new_kwargs[key] = _to_npu_device(v)
+        return new_args, new_kwargs
+
     def _tensor_cuda(self, device=None, non_blocking=False, memory_format=torch.preserve_format):
         return self.to(_to_npu_device(device), non_blocking=non_blocking, memory_format=memory_format)
 
@@ -77,6 +97,66 @@ def _patch_cuda_shims_to_npu() -> None:
 
     torch.Tensor.cuda = _tensor_cuda
     torch.nn.Module.cuda = _module_cuda
+
+    orig_tensor_to = torch.Tensor.to
+    def _safe_tensor_to(self, *args, **kwargs):
+        args, kwargs = _rewrite_cuda_args(args, kwargs)
+        # On Ascend torch_npu, non_blocking=True on large unpinned host tensors
+        # can trigger CachingHostAllocator error 507057 (e.g. HunyuanVideo-Foley).
+        if kwargs.get("non_blocking"):
+            kwargs = dict(kwargs)
+            kwargs["non_blocking"] = False
+        return orig_tensor_to(self, *args, **kwargs)
+    torch.Tensor.to = _safe_tensor_to
+
+    orig_module_to = torch.nn.Module.to
+    def _safe_module_to_cuda(self, *args, **kwargs):
+        args, kwargs = _rewrite_cuda_args(args, kwargs)
+        return orig_module_to(self, *args, **kwargs)
+    torch.nn.Module.to = _safe_module_to_cuda
+
+    for fn_name in (
+        "zeros", "ones", "empty", "randn", "rand", "full", "arange",
+        "linspace", "tensor", "as_tensor", "load",
+    ):
+        orig_fn = getattr(torch, fn_name, None)
+        if orig_fn is None:
+            continue
+        def _make_wrapper(fn):
+            def _wrapped(*args, **kwargs):
+                args, kwargs = _rewrite_cuda_args(args, kwargs)
+                return fn(*args, **kwargs)
+            return _wrapped
+        setattr(torch, fn_name, _make_wrapper(orig_fn))
+
+    # Safe CUDA utility shims: keep torch.cuda.is_available() == False for
+    # ComfyUI core (so model_management detects Ascend NPU natively), while
+    # returning True for custom_nodes/ plugins that only check cuda vs cpu.
+    orig_is_available = torch.cuda.is_available
+
+    def _custom_nodes_cuda_is_available() -> bool:
+        try:
+            frame = sys._getframe(1)
+            for _ in range(4):
+                if frame is None:
+                    break
+                if "/custom_nodes/" in frame.f_code.co_filename:
+                    return True
+                frame = frame.f_back
+        except ValueError:
+            pass
+        return orig_is_available()
+
+    torch.cuda.is_available = _custom_nodes_cuda_is_available
+    torch.cuda.empty_cache = torch.npu.empty_cache
+    torch.cuda.synchronize = torch.npu.synchronize
+    torch.cuda.current_device = torch.npu.current_device
+    torch.cuda.device_count = torch.npu.device_count
+    if hasattr(torch.npu, "mem_get_info"):
+        torch.cuda.mem_get_info = torch.npu.mem_get_info
+    torch.cuda.is_bf16_supported = lambda *a, **kw: True
+    torch.cuda.get_device_capability = lambda *a, **kw: (8, 0)
+    torch.cuda.get_device_name = lambda *a, **kw: "Ascend 910B2"
 
     orig_autocast_init = torch.amp.autocast.__init__
 

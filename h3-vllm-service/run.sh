@@ -37,6 +37,30 @@ if [[ "${H3_VLLM_ENABLE_DLO:-true}" == "true" ]]; then
     EXTRA_ARGS+=(--enable-distributed-layerwise-offload)
 fi
 
+# 注意力后端：默认无损 FLASH_ATTN（配合 Laser Attention）；开启 RainFusion 时切换块稀疏注意力
+if [[ "${H3_VLLM_RAINFUSION:-false}" == "true" ]]; then
+    RAINFUSION_JSON="${H3_VLLM_ATTENTION_CONFIG:-{\"default\":{\"backend\":\"RAINFUSION_ATTN\",\"block_sparse\":{\"sparsity\":${H3_VLLM_RAINFUSION_SPARSITY:-0.8},\"start_step\":${H3_VLLM_RAINFUSION_START_STEP:-5}}}}}"
+    EXTRA_ARGS+=(--diffusion-attention-config "${RAINFUSION_JSON}")
+else
+    EXTRA_ARGS+=(--diffusion-attention-backend FLASH_ATTN)
+fi
+
+# 在线 INT8 量化（与 DLO + AllGather 兼容；Ref2VA/T2VA 实测提速，开启后注意复核画质）
+if [[ "${H3_VLLM_QUANT_INT8:-false}" == "true" ]]; then
+    EXTRA_ARGS+=(--diffusion-quantization-config '{"transformer":{"method":"int8"}}')
+fi
+
+# Cache-DiT + TaylorSeer 步间缓存加速（默认按 20 步收敛参数配置，可用 H3_VLLM_CACHE_CONFIG 覆盖）
+if [[ "${H3_VLLM_CACHE_DIT:-false}" == "true" ]]; then
+    CACHE_JSON="${H3_VLLM_CACHE_CONFIG:-{\"Fn_compute_blocks\":2,\"Bn_compute_blocks\":1,\"max_warmup_steps\":3,\"residual_diff_threshold\":0.35,\"max_continuous_cached_steps\":2,\"enable_taylorseer\":true,\"taylorseer_order\":2}}"
+    EXTRA_ARGS+=(--cache-backend cache_dit --enable-cache-dit-summary --cache-config "${CACHE_JSON}")
+fi
+
+# 分阶段耗时统计（打印 DiT/Ref/VAE 各阶段耗时，便于加速对比）
+if [[ "${H3_VLLM_PROFILER:-false}" == "true" ]]; then
+    EXTRA_ARGS+=(--enable-diffusion-pipeline-profiler)
+fi
+
 exec vllm serve "${MODEL}" \
   --trust-remote-code \
   --host 0.0.0.0 \
@@ -49,6 +73,5 @@ exec vllm serve "${MODEL}" \
   --vae-parallel-mode tile \
   --vae-use-tiling \
   --vae-patch-parallel-size "${NUM_GPUS}" \
-  --diffusion-attention-backend FLASH_ATTN \
   --load-format mmap \
   "${EXTRA_ARGS[@]}"
