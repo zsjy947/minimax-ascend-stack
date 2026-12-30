@@ -104,7 +104,9 @@ if [[ "${COMFY_DEVICE_MODE:-cpu}" == "cpu" ]]; then
     DEVICE_ARGS+=(--cpu)
 else
     export ASCEND_RT_VISIBLE_DEVICES="${COMFY_ASCEND_RT_VISIBLE_DEVICES:-0}"
-    export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+    # 单卡 ComfyUI 多模型高频切换时，expandable_segments VMM 映射易与第三方节点/comfy-aimdo 冲突
+    # 诱发 GatherV2 0x31 / 507057；改为静态段限幅（可通过 COMFY_NPU_ALLOC_CONF 覆盖）
+    export PYTORCH_NPU_ALLOC_CONF="${COMFY_NPU_ALLOC_CONF:-max_split_size_mb:256}"
     export CANN_KNOWLEDGE_BANK_PROCESS_NUM=0
     ENTRY_SCRIPT="/workspace/comfyui-service/launch_npu.py"
 fi
